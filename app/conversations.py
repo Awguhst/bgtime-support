@@ -9,12 +9,18 @@ JSON file that survives restarts. The oldest conversations are dropped above `li
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import logging
 import os
 import threading
 from pathlib import Path
+
+try:
+    import fcntl  # Linux: one lock shared by every uvicorn worker process
+except ImportError:  # Windows runs a single worker, so the thread lock is enough
+    fcntl = None
 
 from .schemas import ChatRequest, ChatResponse, Conversation, ConversationSummary, StoredImage, StoredMessage, UsageTotals
 
@@ -31,12 +37,44 @@ class ConversationStore:
         self.limit = limit
         self._lock = threading.Lock()
         self._items: dict[str, Conversation] = {}
+        self._unwritable_warned = False
         if path is not None:
             self._load()
 
     # ---- persistence ----
+    @contextlib.contextmanager
+    def _locked(self):
+        """Serialises access across threads and, when the history is a file, across worker processes. The file
+        is the source of truth: it is re-read under the lock before every operation, so a conversation recorded
+        by one uvicorn worker is listed by the others."""
+        with self._lock:
+            if self.path is None:
+                yield
+                return
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                lock_file = open(self.path.with_suffix(".lock"), "a")
+            except OSError as e:
+                if not self._unwritable_warned:
+                    log.warning("conversation history at %s is not writable (%s); keeping it in memory", self.path, e)
+                    self._unwritable_warned = True
+                yield
+                return
+            with lock_file:
+                if fcntl is not None:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX)
+                try:
+                    self._load()
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(lock_file, fcntl.LOCK_UN)
+
     def _load(self) -> None:
-        if not self.path or not self.path.is_file():
+        if not self.path:
+            return
+        if not self.path.is_file():
+            self._items = {}
             return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
@@ -74,7 +112,7 @@ class ConversationStore:
             messages.append(StoredMessage(role=m.role, content=m.content, images=images))
         messages.append(StoredMessage(role="assistant", content=reply))
         now = utcnow()
-        with self._lock:
+        with self._locked():
             previous = self._items.pop(req.conversation_id, None)
             totals = previous.usage if previous else UsageTotals()
             if usage is not None:
@@ -106,23 +144,23 @@ class ConversationStore:
 
     # ---- reading ----
     def list(self) -> list[ConversationSummary]:
-        with self._lock:
+        with self._locked():
             items = list(self._items.values())
         return [summarize(c) for c in reversed(items)]
 
     def get(self, conversation_id: str) -> Conversation | None:
-        with self._lock:
+        with self._locked():
             return self._items.get(conversation_id)
 
     def delete(self, conversation_id: str) -> bool:
-        with self._lock:
+        with self._locked():
             found = self._items.pop(conversation_id, None) is not None
             if found:
                 self._save()
         return found
 
     def clear(self) -> int:
-        with self._lock:
+        with self._locked():
             count = len(self._items)
             self._items.clear()
             self._save()

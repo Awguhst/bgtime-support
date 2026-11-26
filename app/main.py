@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -126,6 +127,9 @@ async def lifespan(app: FastAPI):
     if settings.debug_ui:  # the console's history of real conversations; never in production
         history_file = settings.data_dir / "conversations.json" if settings.data_dir else None
         app.state.conversations = ConversationStore(history_file, settings.debug_history_limit)
+        if history_file is None and os.environ.get("WEB_CONCURRENCY", "1") != "1":
+            log.warning("DATA_DIR is empty and there are several workers: each keeps its own conversation history, "
+                        "so the console will miss conversations. Set DATA_DIR or run one worker.")
     app.state.chat = ChatService(settings, claude, context, site, ToolRunner(settings, accounts, site),
                                  ScreenshotAnalyst(claude, settings))
     channels = await site.channel_names()  # warm the channel list; the site being down is not fatal
