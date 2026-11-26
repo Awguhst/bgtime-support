@@ -111,20 +111,20 @@ def test_history_endpoints_need_the_console():
         assert client.get("/debug/config").status_code == 404
 
 
-def test_history_survives_a_restart_and_is_bounded(tmp_path):
-    settings = make_settings(data_dir=tmp_path, debug_history_limit=2)
+def test_history_survives_a_restart_and_is_bounded(history_file):
+    settings = make_settings(debug_history_limit=2)
     with make_client(settings) as client:
         for cid in ("one", "two", "three"):
             client.post("/v1/chat", json=chat_body(conversation_id=cid), headers=auth())
         assert [c["conversation_id"] for c in client.get("/debug/conversations").json()] == ["three", "two"]
-    assert (tmp_path / "conversations.json").is_file()
+    assert history_file.is_file()
     with make_client(settings) as client:
         assert [c["conversation_id"] for c in client.get("/debug/conversations").json()] == ["three", "two"]
 
 
-def test_history_is_shared_between_worker_processes(tmp_path):
-    """Two stores over one file stand for two uvicorn workers: what one records, the other lists."""
-    settings = make_settings(data_dir=tmp_path)
+def test_history_is_shared_between_worker_processes():
+    """Two apps over one history file stand for two uvicorn workers: what one records, the other lists."""
+    settings = make_settings()
     with make_client(settings) as worker_a, make_client(settings) as worker_b:
         worker_a.post("/v1/chat", json=chat_body(conversation_id="from-a"), headers=auth())
         assert [c["conversation_id"] for c in worker_b.get("/debug/conversations").json()] == ["from-a"]

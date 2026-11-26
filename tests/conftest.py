@@ -110,9 +110,18 @@ class FakeClaude:
 def make_settings(**overrides) -> Settings:
     values = {"anthropic_api_key": "sk-ant-test", "api_keys": API_KEY, "debug_ui": True, "log_level": "WARNING",
               "claude_effort": "low", "mock_customers": False, "cors_origins": "", "anthropic_model": "claude-haiku-5-5",
-              "screenshot_model": "", "max_history": 20, "max_body_bytes": 30 * 1024 * 1024, "data_dir": None}
+              "screenshot_model": "", "max_history": 20, "max_body_bytes": 30 * 1024 * 1024}
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+@pytest.fixture(autouse=True)
+def history_file(tmp_path, monkeypatch):
+    """Every test's console history goes to its own temporary file, never to the repository's data/."""
+    import app.main
+    path = tmp_path / "conversations.json"
+    monkeypatch.setattr(app.main, "HISTORY_FILE", path)
+    return path
 
 
 @pytest.fixture

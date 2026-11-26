@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -18,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .chat import FALLBACK_REPLY, ChatService, UpstreamError
-from .config import Settings
+from .config import BASE_DIR, Settings
 from .context import ContextFiles
 from .conversations import ConversationStore
 from .customers import build_directory
@@ -55,6 +54,8 @@ TAGS = [
                                      "console's configuration and its history of real conversations."},
 ]
 SAFE_ID = re.compile(r"[^A-Za-z0-9._-]")
+# The debug console's conversation history (DEBUG_UI=true only). One file, shared by all worker processes.
+HISTORY_FILE = BASE_DIR / "data" / "conversations.json"
 
 
 class RequestIdMiddleware:
@@ -125,11 +126,7 @@ async def lifespan(app: FastAPI):
     app.state.context, app.state.site, app.state.accounts, app.state.directory = context, site, accounts, directory
     app.state.conversations = None
     if settings.debug_ui:  # the console's history of real conversations; never in production
-        history_file = settings.data_dir / "conversations.json" if settings.data_dir else None
-        app.state.conversations = ConversationStore(history_file, settings.debug_history_limit)
-        if history_file is None and os.environ.get("WEB_CONCURRENCY", "1") != "1":
-            log.warning("DATA_DIR is empty and there are several workers: each keeps its own conversation history, "
-                        "so the console will miss conversations. Set DATA_DIR or run one worker.")
+        app.state.conversations = ConversationStore(HISTORY_FILE, settings.debug_history_limit)
     app.state.chat = ChatService(settings, claude, context, site, ToolRunner(settings, accounts, site),
                                  ScreenshotAnalyst(claude, settings))
     channels = await site.channel_names()  # warm the channel list; the site being down is not fatal

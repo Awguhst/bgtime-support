@@ -211,7 +211,7 @@ All settings are environment variables; `.env.example` documents every one. The 
 | `MAX_CONCURRENT_CHATS` | 32 | Claude calls in flight per worker; further requests wait |
 | `CORS_ORIGINS` | empty | browser origins allowed to call the API directly; empty means server-to-server only |
 | `DEBUG_UI` | `false` | serve the debug console at `/debug` and keep its conversation history; never in production |
-| `DATA_DIR`, `DEBUG_HISTORY_LIMIT` | `data/`, 300 | where the console's history is kept (`conversations.json`, shared by all workers; empty: memory only, single worker) and how many conversations |
+| `DEBUG_HISTORY_LIMIT` | 300 | conversations the console's history (`data/conversations.json`) keeps; the oldest are dropped |
 | `DOCS_ENABLED` | `true` | serve `/docs`, `/redoc`, `/openapi.json` |
 | `LOG_LEVEL`, `LOG_FORMAT` | `INFO`, `text` | `json` for a log collector |
 
@@ -254,11 +254,9 @@ is needed.
    `railway init` and `railway up` with the CLI).
 2. Under **Variables**, set `ANTHROPIC_API_KEY` and `API_KEYS`. Nothing else is required: your backend
    sends the customer's account with each request. Leave `DEBUG_UI` and `MOCK_CUSTOMERS` unset in production. A
-   staging service may set `DEBUG_UI=true` and `MOCK_CUSTOMERS=true` to get the debug console. Leave
-   `DATA_DIR` at its default: the history file is what the two workers share, and the container's
-   filesystem is discarded on every deploy, so attach a volume at `/srv/data` if the history should
-   survive redeploys. Do not set `DATA_DIR` empty with more than one worker: each worker would then keep
-   its own history and the console would miss conversations.
+   staging service may set `DEBUG_UI=true` and `MOCK_CUSTOMERS=true` to get the debug console. Its
+   history lives in `/srv/data/conversations.json` inside the container, which is discarded on every
+   deploy; attach a volume at `/srv/data` if the history should survive redeploys.
 3. Under **Settings → Networking**, generate a public domain (or add your own). Railway terminates
    TLS and forwards to the container; `--proxy-headers` is on, so client IPs are read correctly.
 4. Optional: `WEB_CONCURRENCY` sets the number of uvicorn workers (default 2); `LOG_FORMAT=json` suits
@@ -278,7 +276,7 @@ team, in three columns:
   reopen it and continue it; the stored messages are sent back as they are (screenshots as the analyst's
   findings, so nothing is re-analysed). A conversation can be linked as `/debug/#<conversation_id>`.
   Hover a row to delete it; "Изтрий всички" clears the history. The history lives in
-  `data/conversations.json` (`DATA_DIR`), survives restarts, keeps the newest `DEBUG_HISTORY_LIMIT`
+  `data/conversations.json`, is shared by all workers, survives restarts, keeps the newest `DEBUG_HISTORY_LIMIT`
   conversations, and never contains image data or the account sent with a request.
 - **Centre: the chat.** The console calls `POST /v1/chat/stream`, the streamed form of the same `POST /v1/chat` your platform will call, so the reply appears as it is written. Under
   each reply you see the time, tokens, tools called and the request ID; under a message with a

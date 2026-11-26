@@ -59,14 +59,7 @@ class Settings(BaseSettings):
     log_format: Literal["text", "json"] = "text"
     context_dir: Path = BASE_DIR / "context"
     static_dir: Path = BASE_DIR / "static"
-    # Where the debug console keeps its conversation history (DEBUG_UI=true only). Empty: memory only.
-    data_dir: Path | None = BASE_DIR / "data"
-    debug_history_limit: int = 300  # conversations kept; the oldest are dropped
-
-    @field_validator("data_dir", mode="before")
-    @classmethod
-    def _empty_is_none(cls, value):
-        return None if value in ("", None) else value
+    debug_history_limit: int = 300  # conversations the console's history (data/conversations.json) keeps
 
     @field_validator("bgtime_site_url")
     @classmethod

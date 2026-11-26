@@ -4,8 +4,8 @@ The chat endpoint is stateless: every request carries the whole conversation. Wh
 served, the chat router hands each answered request to this store, which keeps the latest transcript per
 `conversation_id` so the console can list and reopen real conversations. Screenshots are kept as the
 analyst's findings only (the image data is dropped), and the account sent with a request is not stored.
-The store lives in memory and, when a data directory is configured, in one
-JSON file that survives restarts. The oldest conversations are dropped above `limit`.
+The store is one JSON file, shared by all worker processes and surviving restarts. The oldest
+conversations are dropped above `limit`.
 """
 from __future__ import annotations
 
@@ -32,25 +32,21 @@ def utcnow() -> dt.datetime:
 
 
 class ConversationStore:
-    def __init__(self, path: Path | None = None, limit: int = 300):
+    def __init__(self, path: Path, limit: int = 300):
         self.path = path
         self.limit = limit
         self._lock = threading.Lock()
         self._items: dict[str, Conversation] = {}
         self._unwritable_warned = False
-        if path is not None:
-            self._load()
+        self._load()
 
     # ---- persistence ----
     @contextlib.contextmanager
     def _locked(self):
-        """Serialises access across threads and, when the history is a file, across worker processes. The file
-        is the source of truth: it is re-read under the lock before every operation, so a conversation recorded
-        by one uvicorn worker is listed by the others."""
+        """Serialises access across threads and across worker processes. The file is the source of truth: it is
+        re-read under the lock before every operation, so a conversation recorded by one uvicorn worker is
+        listed by the others."""
         with self._lock:
-            if self.path is None:
-                yield
-                return
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 lock_file = open(self.path.with_suffix(".lock"), "a")
@@ -71,8 +67,6 @@ class ConversationStore:
                         fcntl.flock(lock_file, fcntl.LOCK_UN)
 
     def _load(self) -> None:
-        if not self.path:
-            return
         if not self.path.is_file():
             self._items = {}
             return
@@ -86,8 +80,6 @@ class ConversationStore:
         self._items = {c.conversation_id: c for c in items[-self.limit:]}
 
     def _save(self) -> None:
-        if not self.path:
-            return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
