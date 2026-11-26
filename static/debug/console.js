@@ -34,7 +34,7 @@
   const PERIOD_LABEL = { monthly: 'месечен', '6-months': '6 месеца' };
   const VIA_LABEL = { web: 'сайта', apple: 'Apple', google: 'Google' };
   const METHOD_LABEL = { visa: 'Visa', mastercard: 'Mastercard', revolut_pay: 'Revolut Pay', google_pay: 'Google Pay', apple_pay: 'Apple Pay', app_store: 'App Store', google_play: 'Google Play' };
-  const SOURCE_LABEL = { 'mock customers': 'генерирани тестови клиенти', 'customer api': 'клиентският API', 'request only': 'без източник на акаунти' };
+  const SOURCE_LABEL = { 'mock customers': 'генерирани тестови клиенти', 'request only': 'акаунтът идва със заявката' };
   // One starter per thing the bot does: the account, a policy, a technical problem, a show search (the last
   // two written in Latin letters, as many customers do).
   const SUGGESTIONS = [
@@ -228,15 +228,12 @@
   }
   $('custFilter').addEventListener('input', applyCustomerFilter);
 
-  // No list to pick from: a customer ID is typed and the server looks the account up (or has none).
+  // No list to pick from: a customer ID is typed and the bot answers without account data.
   function idMode() {
     $('picker').hidden = true;
     $('idMode').hidden = false;
-    const fromApi = state.config.account_source === 'customer api';
-    $('custCount').textContent = fromApi ? 'по ID' : 'без акаунти';
-    $('idModeHint').textContent = fromApi
-      ? 'Сървърът чете акаунта от клиентския API (CUSTOMER_API_URL) по това ID.'
-      : 'Сървърът няма източник на акаунти (нито MOCK_CUSTOMERS, нито CUSTOMER_API_URL): ботът отговаря без данни за абонамента.';
+    $('custCount').textContent = 'без акаунти';
+    $('idModeHint').textContent = 'Сървърът няма тестови клиенти (MOCK_CUSTOMERS е изключено) и конзолата не изпраща акаунт: ботът отговаря без данни за абонамента.';
     const input = $('customerId');
     input.value = store.get('bgtime.customerId') || 'test-1';
     const apply = () => {

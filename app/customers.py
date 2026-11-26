@@ -1,16 +1,13 @@
 """Where the bot gets the customer's account when the request does not carry it.
 
-Production: `HttpCustomerDirectory` fetches it from your platform *as the customer*. The customer's own
-session (the platform's session cookie, or the access token) comes with the chat request and is
-forwarded to `GET {CUSTOMER_API_URL}{CUSTOMER_API_PATH}`; the bot has no service account, API key or
-token of its own. The endpoint returns the customer's raw record as JSON and the bot keeps what it needs:
-plan, status, renewal date, platform (billed_via), payment method, last payment, auto-renewal and
-connected devices, plus any other non-secret field (`normalize_account` maps common names onto these).
+In production it always does: your backend sends the account as JSON in the `customer` field of the chat
+request, and the bot fetches nothing itself.
 
 Testing: `MockCustomerDirectory` (MOCK_CUSTOMERS=true) holds a generated, deterministic set of
 customers that covers the cases the bot must handle: active, failed payment, cancelled, expired, never
 subscribed; billed on the web, through Apple or through Google; watching from a dozen countries and from
-Bulgaria. The same records are served at /debug/customers, so the debug console lists them.
+Bulgaria. The bot looks them up by `customer_id`, and the same records are served at /debug/customers,
+so the debug console lists them and can switch between them.
 """
 from __future__ import annotations
 
@@ -18,101 +15,15 @@ import copy
 import datetime as dt
 import random
 from typing import Protocol
-from urllib.parse import quote
-
-import httpx
 
 from .config import Settings
-
-
-class DirectoryError(Exception):
-    """The directory could not answer. The message is what the model gets as the tool error."""
 
 
 class CustomerDirectory(Protocol):
     name: str
 
-    async def get(self, customer_id: str, session: str | None) -> dict | None:
+    async def get(self, customer_id: str) -> dict | None:
         """The account as a JSON object, or None when the customer does not exist."""
-
-
-# Envelopes a raw user endpoint often wraps the record in, and common names for the fields the bot uses.
-ENVELOPE_KEYS = ("data", "result", "user", "customer", "account", "subscriber", "profile")
-NESTED_KEYS = ("subscription", "billing", "plan_info")
-ALIASES = {
-    "subscription_plan": "plan", "plan_name": "plan", "package": "plan", "product": "plan",
-    "subscription_status": "status", "state": "status",
-    "renewal_date": "renews_at", "renews_on": "renews_at", "next_billing_date": "renews_at",
-    "next_payment_date": "renews_at", "next_charge_at": "renews_at", "current_period_end": "renews_at",
-    "platform": "billed_via", "store": "billed_via", "payment_platform": "billed_via", "channel": "billed_via",
-    "latest_payment": "last_payment", "last_transaction": "last_payment",
-    "auto_renewal": "auto_renew", "auto_renewal_enabled": "auto_renew", "autorenew": "auto_renew", "recurring": "auto_renew",
-    "devices": "active_devices", "connected_devices": "active_devices", "linked_devices": "active_devices",
-    "ip": "last_ip", "last_login_ip": "last_ip", "country_code": "country",
-}
-
-
-def normalize_account(raw: dict) -> dict:
-    """A raw user record from your platform, flattened onto the bot's field names. Unknown fields are kept."""
-    record = raw
-    for _ in range(2):  # {"ok": true, "data": {...}} style envelopes
-        inner = [v for k, v in record.items() if k in ENVELOPE_KEYS and isinstance(v, dict)]
-        if len(inner) == 1 and len(record) <= 3:
-            record = inner[0]
-        else:
-            break
-    flat: dict = {}
-    for key, value in record.items():
-        if key in NESTED_KEYS and isinstance(value, dict):
-            for sub_key, sub_value in value.items():
-                flat.setdefault(ALIASES.get(sub_key, sub_key), sub_value)
-        else:
-            flat.setdefault(ALIASES.get(key, key), value)
-    return flat
-
-
-class HttpCustomerDirectory:
-    """Your platform's user endpoint, called with the customer's own session."""
-
-    name = "customer api"
-
-    def __init__(self, settings: Settings, http: httpx.AsyncClient):
-        self.settings = settings
-        self.http = http
-
-    def url_for(self, customer_id: str) -> str:
-        path = self.settings.customer_api_path.replace("{customer_id}", quote(customer_id, safe=""))
-        return self.settings.customer_api_url + path
-
-    def headers_for(self, session: str) -> dict[str, str]:
-        headers = {"Accept": "application/json"}
-        if self.settings.customer_api_auth == "bearer":
-            headers["Authorization"] = f"Bearer {session}"
-        else:
-            headers["Cookie"] = f"{self.settings.customer_session_cookie}={session}"
-        return headers
-
-    async def get(self, customer_id: str, session: str | None) -> dict | None:
-        if not session:
-            raise DirectoryError("No customer session came with the request, so the account cannot be fetched.")
-        try:
-            r = await self.http.get(self.url_for(customer_id), headers=self.headers_for(session),
-                                    timeout=self.settings.customer_api_timeout_s)
-        except httpx.HTTPError as e:
-            raise DirectoryError(f"Customer service unavailable: {type(e).__name__}") from e
-        if r.status_code in (401, 403):
-            raise DirectoryError("The customer's session was not accepted by the customer service (expired or logged out).")
-        if r.status_code == 404:
-            return None
-        if r.status_code != 200:
-            raise DirectoryError(f"Customer service returned HTTP {r.status_code}.")
-        try:
-            data = r.json()
-        except ValueError as e:
-            raise DirectoryError("Customer service returned invalid JSON.") from e
-        if not isinstance(data, dict):
-            raise DirectoryError("Customer service did not return a JSON object.")
-        return normalize_account(data)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -246,7 +157,7 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
 
 
 class MockCustomerDirectory:
-    """Generated customers, for testing: looked up by customer_id (the session is not needed)."""
+    """Generated customers, for testing: looked up by customer_id."""
 
     name = "mock customers"
 
@@ -256,15 +167,11 @@ class MockCustomerDirectory:
     def list(self) -> list[dict]:
         return [copy.deepcopy(c) for c in self._records.values()]
 
-    async def get(self, customer_id: str, session: str | None = None) -> dict | None:
+    async def get(self, customer_id: str) -> dict | None:
         record = self._records.get(customer_id)
         return copy.deepcopy(record) if record else None
 
 
-def build_directory(settings: Settings, http: httpx.AsyncClient) -> CustomerDirectory | None:
-    """The configured directory, or None when the account can only come with the request."""
-    if settings.customer_api_url:
-        return HttpCustomerDirectory(settings, http)
-    if settings.mock_customers:
-        return MockCustomerDirectory()
-    return None
+def build_directory(settings: Settings) -> CustomerDirectory | None:
+    """The test directory when MOCK_CUSTOMERS is on, or None when the account only comes with the request."""
+    return MockCustomerDirectory() if settings.mock_customers else None

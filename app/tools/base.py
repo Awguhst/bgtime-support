@@ -9,8 +9,7 @@ class ToolContext:
 
     customer_id: str
     customer_ip: str | None = None
-    session: str | None = None             # the customer's session on the platform, forwarded to the customer API
     account: dict | None = None            # the account sent with the request, if any
-    fetched_account: dict | None = None    # the account fetched from the customer API during this request
+    fetched_account: dict | None = None    # the account looked up in the test directory during this request
     account_error: str | None = None
     viewer: dict | None = field(default=None)

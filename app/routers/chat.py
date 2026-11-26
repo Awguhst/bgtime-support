@@ -34,22 +34,21 @@ async def chat(req: ChatRequest, request: Request) -> ChatResponse:
     new message. The bot answers in Bulgarian. `escalate` is true when a human should take over now
     (refunds, payment disputes, unsolved technical problems, the customer asks for a person).
 
-    The bot only ever sees the account of the customer it talks to. With `CUSTOMER_API_URL` configured it
-    fetches the account from your platform as the customer, using the session that comes with this
-    request: the `session` field, or the platform's session cookie (`CUSTOMER_SESSION_COOKIE`) when the
-    browser calls the bot directly. Or send the account yourself in `customer`. Screenshots go in `images`
-    of a user message (base64); the response returns one report per image in `screenshots`, and on later
-    turns the same message is sent back with the image's `findings` instead of its `data`.
+    The bot only ever sees the account of the customer it talks to: send it as JSON in `customer` (your
+    backend has already authenticated the customer and has the account at hand). Without it the bot answers
+    without account data, or, with `MOCK_CUSTOMERS=true`, looks a test customer up by `customer_id`.
+    Screenshots go in `images` of a user message (base64); the response returns one report per image in
+    `screenshots`, and on later turns the same message is sent back with the image's `findings` instead of
+    its `data`.
 
     `conversation_id` is echoed back. With `DEBUG_UI=true` the conversation is also kept for the debug
-    console (`GET /debug/conversations`), without image data, account or session.
+    console (`GET /debug/conversations`), without image data or account.
     """
     service: ChatService = request.app.state.chat
-    cookie_session = request.cookies.get(request.app.state.settings.customer_session_cookie)
     store = getattr(request.app.state, "conversations", None)
     keep = store is not None and bool(req.conversation_id)
     try:
-        response = await service.chat(req, request.state.request_id, session=cookie_session)
+        response = await service.chat(req, request.state.request_id)
     except UpstreamError as e:
         if keep:  # the platform shows fallback_reply and hands off, so that is what the history shows too
             store.record(req, FALLBACK_REPLY, True, request.state.request_id, screenshots=e.screenshots,
@@ -98,7 +97,6 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
       `escalate` and `screenshots`.
     """
     service: ChatService = request.app.state.chat
-    cookie_session = request.cookies.get(request.app.state.settings.customer_session_cookie)
     store = getattr(request.app.state, "conversations", None)
     keep = store is not None and bool(req.conversation_id)
     request_id = request.state.request_id
@@ -106,7 +104,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
 
     async def run():
         try:
-            response = await service.chat(req, request_id, session=cookie_session, on_event=queue.put)
+            response = await service.chat(req, request_id, on_event=queue.put)
             if keep:
                 store.record_response(req, response, customer_name=await _customer_name(request, req))
             await queue.put({"type": "done", **response.model_dump(mode="json")})

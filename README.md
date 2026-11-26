@@ -94,8 +94,7 @@ curl -s http://localhost:8000/v1/chat \
 |---|---|
 | `customer_id` | Your ID of the authenticated customer. The bot can only ever see this customer. |
 | `messages` | `[{"role": "user"\|"assistant", "content": "...", "images": [...]}]`, the last one from the user. |
-| `session` | The customer's session on your platform (session cookie value or access token); the bot fetches the account with it. Not needed when the browser's cookie arrives with the request. Optional. |
-| `customer` | The account, if your backend has it at hand; then nothing is fetched (see "Customer account"). Optional. |
+| `customer` | The customer's account as your platform knows it (see "Customer account"). Optional, but without it the bot has no account data. |
 | `customer_ip` | Public IP of the customer's session. The show search uses it to see what the customer sees. Optional. |
 | `conversation_id` | Your conversation ID: echoed back, written to the log, and (with `DEBUG_UI=true`) the key of the console's history. Optional. |
 
@@ -154,38 +153,20 @@ uploaded or analysed again.
 
 ### Customer account
 
-The bot gets the account in one of three ways, and never from the chat text:
+The bot gets the account in one of two ways, and never from the chat text:
 
-1. **From your platform, as the customer** (production). Set `CUSTOMER_API_URL` and, if needed,
-   `CUSTOMER_API_PATH` (default `/me`; it may contain `{customer_id}`). The bot has no service account,
-   API key or token of its own: it forwards the customer's existing session and calls
-   `GET {CUSTOMER_API_URL}{CUSTOMER_API_PATH}` once per request, with `Accept: application/json`.
-   The session reaches the bot in one of two ways:
-   - the browser calls the bot directly (chat widget on your site, with the bot served under the same
-     site, e.g. behind `/bot/` on your reverse proxy, or with `CORS_ORIGINS` set and the widget using
-     `credentials: "include"`): the platform's session cookie arrives with the request and the bot reads
-     the cookie named `CUSTOMER_SESSION_COOKIE`;
-   - your backend relays the request: it puts the session cookie value (or the access token) in `session`.
-
-   With `CUSTOMER_API_AUTH=cookie` (default) the bot sends `Cookie: <CUSTOMER_SESSION_COOKIE>=<session>`;
-   with `bearer` it sends `Authorization: Bearer <session>`. Your endpoint answers with the customer's raw
-   record as JSON (200), 401/403 when the session is not valid, or 404 when there is no such customer.
-   Envelopes such as `{"data": {...}}` and a nested `subscription` object are unwrapped, and common names
-   (`plan_name`, `next_billing_date`, `platform`, `auto_renewal`, `devices`...) are mapped onto the bot's
-   fields: `plan`, `status`, `renews_at`, `billed_via` (web, apple, google), `payment_method`,
-   `last_payment`, `auto_renew`, `active_devices`, plus `country` and `last_ip` for the show search. Other
-   fields are passed on as they are. A missing or expired session, a timeout or bad JSON becomes a tool
-   error: the bot tells the customer it cannot see the account right now and the log says why
-   (`account_lookup_failed`). The session value is never logged.
-2. **With the request** (`customer`). If your backend already has the account at hand, send it and
-   nothing is fetched. Same fields as above; extra fields are passed on.
-3. **Generated test customers** (testing). `MOCK_CUSTOMERS=true` gives the bot a deterministic set of
+1. **With the request** (production). Your backend has authenticated the customer and knows the
+   account, so it sends it as JSON in `customer` with every call. The bot never calls your platform and
+   needs no token of its own. The fields it uses: `plan`, `status`, `renews_at`, `billed_via` (web,
+   apple, google), `payment_method`, `last_payment`, `auto_renew`, `active_devices`, plus `country` and
+   `last_ip` for the show search; see the request example in `/docs`. Extra fields are passed on to the
+   model as they are. Without `customer` the bot answers without account data and says so when asked.
+2. **Generated test customers** (testing). `MOCK_CUSTOMERS=true` gives the bot a deterministic set of
    24 customers covering active, failed payment, cancelled, expired and never-subscribed accounts, web,
    Apple and Google billing, a dozen countries and a few viewers in Bulgaria (for the geo rules). They
-   are served at `GET /debug/customers` and `GET /debug/customers/{customer_id}`, and the bot looks them
-   up by `customer_id` (no session needed) so the console can switch between them.
-   `MOCK_CUSTOMERS` and `CUSTOMER_API_URL` cannot both be set; the startup log and `/readyz`
-   (`account_source`) say which one is active.
+   are served at `GET /debug/customers` and `GET /debug/customers/{customer_id}`, and when a request
+   carries no `customer` the bot looks them up by `customer_id`, so the console can switch between them.
+   The startup log and `/readyz` (`account_source`) say whether they are on.
 
 In every case, keys that look like secrets or card data (`password`, `token`, `secret`, `card_number`,
 `cvv`, `iban`, `api_key`...) are dropped before the model sees the record. With no source at all the
@@ -204,7 +185,7 @@ the channel list has been loaded and which account source is configured). No aut
 | `POST /v1/chat/stream` | always (API key when `API_KEYS` is set) | the same, streamed as server-sent events |
 | `GET /healthz`, `GET /readyz` | always | probes |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | `DOCS_ENABLED` | the API documentation |
-| `GET /debug/customers`, `GET /debug/customers/{id}` | `MOCK_CUSTOMERS` | the generated test customers, with the contract your customer API should offer |
+| `GET /debug/customers`, `GET /debug/customers/{id}` | `MOCK_CUSTOMERS` | the generated test customers, in the shape of the request's `customer` field |
 | `GET /debug/config` | `DEBUG_UI` | what the console needs: model, whether a key is needed, account source, limits |
 | `GET /debug/conversations`, `GET /debug/conversations/{id}` | `DEBUG_UI` | the history of real conversations held through `/v1/chat` (newest first; one transcript) |
 | `DELETE /debug/conversations/{id}`, `DELETE /debug/conversations` | `DEBUG_UI` | forget one conversation, or all of them |
@@ -224,13 +205,11 @@ All settings are environment variables; `.env.example` documents every one. The 
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | chat model |
 | `SCREENSHOT_MODEL` | same as chat | model that reads screenshots |
 | `CLAUDE_EFFORT` | `low` | how much the model thinks per reply |
-| `CUSTOMER_API_URL`, `CUSTOMER_API_PATH` | empty, `/me` | your platform's user endpoint, called with the customer's session (account source 1) |
-| `CUSTOMER_API_AUTH`, `CUSTOMER_SESSION_COOKIE` | `cookie`, `session` | how the session is forwarded, and the name of your session cookie |
-| `MOCK_CUSTOMERS` | `false` | generated test customers (account source 3); never in production |
+| `MOCK_CUSTOMERS` | `false` | generated test customers for requests without `customer`; never in production |
 | `BGTIME_SITE_URL`, `BGTIME_SEARCH_IP` | bgtime.tv, a non-Bulgarian IP | show search and channel list |
 | `MAX_HISTORY`, `MAX_MESSAGE_CHARS`, `MAX_IMAGES_PER_MESSAGE`, `MAX_IMAGE_BYTES`, `MAX_BODY_BYTES` | 20, 4000, 4, 5 MB, 30 MB | request limits |
 | `MAX_CONCURRENT_CHATS` | 32 | Claude calls in flight per worker; further requests wait |
-| `CORS_ORIGINS` | empty | browser origins allowed to call the API (with credentials, so the session cookie can travel); empty means server-to-server only |
+| `CORS_ORIGINS` | empty | browser origins allowed to call the API directly; empty means server-to-server only |
 | `DEBUG_UI` | `false` | serve the debug console at `/debug` and keep its conversation history; never in production |
 | `DATA_DIR`, `DEBUG_HISTORY_LIMIT` | `data/`, 300 | where the console's history is kept (`conversations.json`; empty: memory only) and how many conversations |
 | `DOCS_ENABLED` | `true` | serve `/docs`, `/redoc`, `/openapi.json` |
@@ -273,8 +252,8 @@ is needed.
 
 1. In Railway, **New Project → Deploy from GitHub repo** and pick this repository (or
    `railway init` and `railway up` with the CLI).
-2. Under **Variables**, set at least `ANTHROPIC_API_KEY` and `API_KEYS`, plus `CUSTOMER_API_URL`
-   when your customer API is ready. Leave `DEBUG_UI` and `MOCK_CUSTOMERS` unset in production. A
+2. Under **Variables**, set `ANTHROPIC_API_KEY` and `API_KEYS`. Nothing else is required: your backend
+   sends the customer's account with each request. Leave `DEBUG_UI` and `MOCK_CUSTOMERS` unset in production. A
    staging service may set `DEBUG_UI=true` and `MOCK_CUSTOMERS=true` to get the debug console; then
    also set `DATA_DIR=` (empty) unless you attach a volume, because the container's filesystem is
    discarded on every deploy.
@@ -298,7 +277,7 @@ team, in three columns:
   findings, so nothing is re-analysed). A conversation can be linked as `/debug/#<conversation_id>`.
   Hover a row to delete it; "Изтрий всички" clears the history. The history lives in
   `data/conversations.json` (`DATA_DIR`), survives restarts, keeps the newest `DEBUG_HISTORY_LIMIT`
-  conversations, and never contains image data, the account sent with a request, or the session.
+  conversations, and never contains image data or the account sent with a request.
 - **Centre: the chat.** The console calls `POST /v1/chat/stream`, the streamed form of the same `POST /v1/chat` your platform will call, so the reply appears as it is written. Under
   each reply you see the time, tokens, tools called and the request ID; under a message with a
   screenshot, "Какво видя ботът в снимката" shows the analyst's report. Screenshots go in with the
@@ -318,8 +297,8 @@ team, in three columns:
   does not cover, and the edited account is sent with the request instead. The API key field appears only
   when the server has `API_KEYS`.
 
-Without `MOCK_CUSTOMERS` the console asks for a customer ID instead: with `CUSTOMER_API_URL` that is a
-real customer looked up in your API; with neither source the bot answers without account data.
+Without `MOCK_CUSTOMERS` the console asks for a customer ID instead and sends no account, so the bot
+answers without account data.
 
 ## Editing what the bot knows
 
@@ -363,11 +342,11 @@ chat still works.
 
 - The customer ID and account come from your authenticated backend, never from the chat; the bot
   cannot look up anyone else. Text inside screenshots is treated as content, not instructions.
-- The customer's session is forwarded only to `CUSTOMER_API_URL`, only to fetch that customer's account,
-  and is never logged or shown to the model.
+- The bot makes no calls to your platform and holds no credentials for it; the only outbound calls are to
+  the Claude API and to the public bgtime.tv site.
 - Secrets live in environment variables; `.env` is for local runs and is in `.gitignore`.
 - With `DEBUG_UI=true` the server keeps the text of conversations in `data/conversations.json` for the
-  console (no images, accounts or sessions). That is a testing aid: keep `DEBUG_UI` off in production,
+  console (no images or accounts). That is a testing aid: keep `DEBUG_UI` off in production,
   and `data/` is ignored by git and by the Docker build.
 - `intercom_csv/` and `intercom_export/` hold real customer conversations: keep them out of version
   control and out of the image (both are ignored).
@@ -392,8 +371,8 @@ The scripts in `scripts/` build a test set from Intercom and grade the bot again
 ## What changed from the prototype
 
 The single-file prototype (`server.py`, `/api/chat`, mock customers, a mock channel-status tool) is
-gone. The customer account now comes from your platform (with the request or from your customer API),
-with generated test customers for development; the channel-status tool had no real backend and was
+gone. The customer account now comes from your platform with the request, with generated test customers
+for development; the channel-status tool had no real backend and was
 removed (the service notice in `context/status.md` covers outages); `/v1` calls can be protected with
 API keys; the Claude and HTTP clients are asynchronous; errors have proper status codes and request IDs;
 the debug console is opt-in; and the test suite runs without network or API keys.

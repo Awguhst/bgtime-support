@@ -1,8 +1,8 @@
 """Testing aids, never for production.
 
-- `mock_router` (MOCK_CUSTOMERS=true): the generated customers at /debug/customers, served with the same
-  contract as your customer API (`GET .../customers/{customer_id}` -> account JSON or 404). The bot looks
-  the accounts up by ID exactly as it will in production.
+- `mock_router` (MOCK_CUSTOMERS=true): the generated customers at /debug/customers
+  (`GET .../customers/{customer_id}` -> account JSON or 404), the same shape your backend sends in the
+  chat request's `customer` field. The bot looks them up by ID when a request carries no account.
 - `console_router` (DEBUG_UI=true): what the debug console needs from the server: its configuration at
   /debug/config and the history of real conversations held through POST /v1/chat at /debug/conversations.
 - `mount_debug_console` (DEBUG_UI=true): the static console page at /debug/.
@@ -46,7 +46,7 @@ async def list_customers(request: Request) -> list[dict]:
 @mock_router.get("/customers/{customer_id}", response_model=CustomerRecord, summary="One generated test customer",
                  responses={404: {"model": ErrorResponse, "description": "No such customer"}})
 async def get_customer(customer_id: str, request: Request) -> dict:
-    """The same contract your customer API should offer: the account as JSON, or 404."""
+    """The account as JSON (the shape the chat request's `customer` field takes), or 404."""
     record = await _directory(request).get(customer_id)
     if record is None:
         raise HTTPException(status_code=404, detail="No account found for this customer.")

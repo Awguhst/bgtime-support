@@ -1,6 +1,5 @@
-"""The customer's account: sent by the calling platform with the request, or fetched from the configured
-customer directory (your platform, with the customer's own session, in production; generated customers
-in testing).
+"""The customer's account: sent by the calling platform with the request (production), or looked up by
+customer ID in the generated test customers (MOCK_CUSTOMERS=true).
 
 SECURITY: the customer ID always comes from the API request, never from the chat text, so the bot can
 only ever see the account of the customer it is talking to.
@@ -11,7 +10,7 @@ import json
 import logging
 import re
 
-from ..customers import CustomerDirectory, DirectoryError
+from ..customers import CustomerDirectory
 from .base import ToolContext
 
 log = logging.getLogger(__name__)
@@ -44,12 +43,7 @@ class AccountSource:
             return ctx.account
         if ctx.fetched_account is not None or ctx.account_error is not None or self.directory is None:
             return ctx.fetched_account
-        try:
-            found = await self.directory.get(ctx.customer_id, ctx.session)
-        except DirectoryError as e:
-            ctx.account_error = str(e)
-            log.warning("customer=%s account_lookup_failed=%s", ctx.customer_id, e)
-            return None
+        found = await self.directory.get(ctx.customer_id)
         if found is None:
             ctx.account_error = "No account found for this customer."
             log.info("customer=%s account_lookup=not_found", ctx.customer_id)

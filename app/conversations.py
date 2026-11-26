@@ -3,8 +3,8 @@
 The chat endpoint is stateless: every request carries the whole conversation. While the console is
 served, the chat router hands each answered request to this store, which keeps the latest transcript per
 `conversation_id` so the console can list and reopen real conversations. Screenshots are kept as the
-analyst's findings only (the image data is dropped), and neither the account sent with a request nor the
-customer's session is stored. The store lives in memory and, when a data directory is configured, in one
+analyst's findings only (the image data is dropped), and the account sent with a request is not stored.
+The store lives in memory and, when a data directory is configured, in one
 JSON file that survives restarts. The oldest conversations are dropped above `limit`.
 """
 from __future__ import annotations

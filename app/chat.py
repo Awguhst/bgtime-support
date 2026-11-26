@@ -72,10 +72,8 @@ class ChatService:
         usage.cache_read_tokens += response.usage.cache_read_input_tokens or 0
         return response
 
-    async def chat(self, req: ChatRequest, request_id: str, session: str | None = None,
-                   on_event: OnEvent | None = None) -> ChatResponse:
-        """`session` is the customer's platform session from the request's cookie, if the body has none.
-        With `on_event` the reply is also streamed to it as it is written (see `OnEvent`)."""
+    async def chat(self, req: ChatRequest, request_id: str, on_event: OnEvent | None = None) -> ChatResponse:
+        """With `on_event` the reply is also streamed to it as it is written (see `OnEvent`)."""
         s = self.settings
         started = time.perf_counter()
 
@@ -88,7 +86,6 @@ class ChatService:
                 raise HTTPException(status_code=422, detail=f"Message {i} is longer than {s.max_message_chars} characters")
 
         ctx = ToolContext(customer_id=req.customer_id, customer_ip=req.customer_ip,
-                          session=(req.session or session or "").strip() or None,
                           account=req.customer.model_dump(exclude_none=True) if req.customer else None)
         usage = Usage()
         messages: list[dict] = []

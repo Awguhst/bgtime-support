@@ -7,7 +7,6 @@ import uuid
 from contextlib import asynccontextmanager
 
 import anthropic
-import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -40,9 +39,8 @@ conversation and the customer's ID. The bot answers in Bulgarian, tells you when
 (`escalate`), and reads screenshots the customer attaches.
 
 The customer's account (plan, status, renewal date, platform, payment method, last payment, auto-renewal,
-connected devices) is fetched from your platform **with the customer's own session**: send the session cookie
-value or access token as `session`, or let the browser's cookie travel with the request. The bot needs no
-service token of its own. You can also send the account in the request (`customer`) if you have it at hand.
+connected devices) comes **with the request**, as JSON in `customer`: your backend has authenticated the
+customer and knows the account, so the bot never calls your platform and needs no token of its own.
 
 When `API_KEYS` is set, every `/v1` call needs one of those keys: `X-API-Key: <key>` or
 `Authorization: Bearer <key>`. Without `API_KEYS` the API is open (testing on a private network only).
@@ -52,7 +50,7 @@ TAGS = [
     {"name": "chat", "description": "The conversation endpoint your chat interface calls."},
     {"name": "health", "description": "Probes for your orchestrator; no authentication."},
     {"name": "debug", "description": "Testing aids. With MOCK_CUSTOMERS=true: the generated test customers, served with "
-                                     "the same contract your customer API should offer. With DEBUG_UI=true: the debug "
+                                     "the same shape as the `customer` field of a chat request. With DEBUG_UI=true: the debug "
                                      "console's configuration and its history of real conversations."},
 ]
 SAFE_ID = re.compile(r"[^A-Za-z0-9._-]")
@@ -120,9 +118,8 @@ async def lifespan(app: FastAPI):
     claude = getattr(app.state, "claude_override", None) or anthropic.AsyncAnthropic(
         api_key=settings.anthropic_api_key.get_secret_value(),
         timeout=settings.anthropic_timeout_s, max_retries=settings.anthropic_max_retries)
-    http = getattr(app.state, "http_override", None) or httpx.AsyncClient(timeout=settings.customer_api_timeout_s)
     site = getattr(app.state, "site_override", None) or SiteClient(settings)
-    directory = build_directory(settings, http)
+    directory = build_directory(settings)
     accounts = AccountSource(directory)
     app.state.context, app.state.site, app.state.accounts, app.state.directory = context, site, accounts, directory
     app.state.conversations = None
@@ -143,14 +140,11 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await site.aclose()
-        await http.aclose()
         await claude.close()
 
 
-def create_app(settings: Settings | None = None, *, claude=None, site: SiteClient | None = None,
-               http: httpx.AsyncClient | None = None) -> FastAPI:
-    """Build the application. `claude`, `site` and `http` (the client for the customer API) can be
-    replaced with test doubles."""
+def create_app(settings: Settings | None = None, *, claude=None, site: SiteClient | None = None) -> FastAPI:
+    """Build the application. `claude` and `site` can be replaced with test doubles."""
     settings = settings or Settings()
     setup_logging(settings.log_level, settings.log_format)
 
@@ -164,14 +158,12 @@ def create_app(settings: Settings | None = None, *, claude=None, site: SiteClien
     app.state.settings = settings
     app.state.claude_override = claude
     app.state.site_override = site
-    app.state.http_override = http
 
     # Middleware order: outermost first. CORS only when origins are configured.
     if settings.cors_origin_list:
-        # allow_credentials: the browser may send the platform's session cookie with the chat request
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_methods=["POST", "GET"],
                            allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Request-ID"],
-                           expose_headers=["X-Request-ID"], allow_credentials=True)
+                           expose_headers=["X-Request-ID"])
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_body_bytes)
     app.add_middleware(RequestIdMiddleware)
 

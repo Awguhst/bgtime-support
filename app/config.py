@@ -9,7 +9,7 @@ import ipaddress
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -33,15 +33,9 @@ class Settings(BaseSettings):
     api_keys: str = ""
     cors_origins: str = ""  # comma-separated origins allowed to call the API from a browser; empty: none
 
-    # Customer account source, when the caller does not send the account with the request ("customer"):
-    # production: GET {customer_api_url}{customer_api_path} on your platform, as the customer, with the
-    # customer's own session forwarded (its session cookie, or a bearer token); the bot has no token of its own.
-    # testing: MOCK_CUSTOMERS=true, a generated set of customers (also served at /debug/customers).
-    customer_api_url: str = ""
-    customer_api_path: str = "/me"  # may contain {customer_id}
-    customer_api_auth: Literal["cookie", "bearer"] = "cookie"  # how the session is forwarded
-    customer_session_cookie: str = "session"  # your platform's session cookie: read from the request, sent on
-    customer_api_timeout_s: float = 10.0
+    # Customer account: your backend sends it with the request ("customer"). The bot fetches nothing itself.
+    # testing: MOCK_CUSTOMERS=true, a generated set of customers looked up by customer_id (also served at
+    # /debug/customers) so the debug console can switch between them.
     mock_customers: bool = False
 
     # bgtime.tv public site: show search and the live channel list
@@ -74,7 +68,7 @@ class Settings(BaseSettings):
     def _empty_is_none(cls, value):
         return None if value in ("", None) else value
 
-    @field_validator("bgtime_site_url", "customer_api_url")
+    @field_validator("bgtime_site_url")
     @classmethod
     def _no_trailing_slash(cls, value: str) -> str:
         return value.strip().rstrip("/")
@@ -86,29 +80,6 @@ class Settings(BaseSettings):
         if any(len(k) < 16 for k in keys):
             raise ValueError("every API key must be at least 16 characters long")
         return value
-
-    @field_validator("customer_api_path")
-    @classmethod
-    def _path_template(cls, value: str) -> str:
-        value = value.strip()
-        if not value.startswith("/"):
-            raise ValueError("CUSTOMER_API_PATH must start with /")
-        return value
-
-    @field_validator("customer_session_cookie")
-    @classmethod
-    def _cookie_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value or any(ch in value for ch in " ;=,"):
-            raise ValueError("CUSTOMER_SESSION_COOKIE must be a cookie name")
-        return value
-
-    @model_validator(mode="after")
-    def _one_directory(self):
-        if self.mock_customers and self.customer_api_url:
-            raise ValueError("MOCK_CUSTOMERS and CUSTOMER_API_URL cannot both be set: pick the real customer "
-                             "API or the generated test customers")
-        return self
 
     @field_validator("bgtime_search_ip")
     @classmethod

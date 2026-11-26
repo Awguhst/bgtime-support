@@ -109,8 +109,7 @@ class FakeClaude:
 
 def make_settings(**overrides) -> Settings:
     values = {"anthropic_api_key": "sk-ant-test", "api_keys": API_KEY, "debug_ui": True, "log_level": "WARNING",
-              "claude_effort": "low", "customer_api_url": "", "customer_api_path": "/me", "customer_api_auth": "cookie",
-              "customer_session_cookie": "session", "mock_customers": False, "cors_origins": "", "anthropic_model": "claude-haiku-5-5",
+              "claude_effort": "low", "mock_customers": False, "cors_origins": "", "anthropic_model": "claude-haiku-5-5",
               "screenshot_model": "", "max_history": 20, "max_body_bytes": 30 * 1024 * 1024, "data_dir": None}
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -126,10 +125,10 @@ def claude() -> FakeClaude:
     return FakeClaude()
 
 
-def make_client(settings: Settings, claude: FakeClaude | None = None, http: httpx.AsyncClient | None = None) -> TestClient:
-    """An app with the fake Claude, the canned site and (optionally) a fake customer API; use as a context manager."""
+def make_client(settings: Settings, claude: FakeClaude | None = None) -> TestClient:
+    """An app with the fake Claude and the canned site; use as a context manager."""
     site = SiteClient(settings, transport=httpx.MockTransport(site_handler))
-    return TestClient(create_app(settings, claude=claude or FakeClaude(), site=site, http=http))
+    return TestClient(create_app(settings, claude=claude or FakeClaude(), site=site))
 
 
 @pytest.fixture

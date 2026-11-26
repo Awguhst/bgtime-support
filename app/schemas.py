@@ -86,15 +86,10 @@ class ChatRequest(BaseModel):
                              description="Your ID of the authenticated customer. The bot can only see this customer.")
     messages: list[ChatMessage] = Field(..., min_length=1, max_length=200,
                                         description="The whole conversation so far, oldest first; the last one from the user")
-    session: str | None = Field(None, max_length=4096,
-                                description="The customer's session on your platform: the value of its session cookie, "
-                                            "or the access token. The bot forwards it to CUSTOMER_API_URL so the "
-                                            "account is fetched as this customer. Not needed when the browser calls "
-                                            "the bot directly and the cookie arrives with the request. Never logged.")
-    customer: CustomerAccount | None = Field(None, description="The customer's account, if your platform has it at "
-                                                               "hand. Otherwise the bot fetches it with the session "
-                                                               "(CUSTOMER_API_URL), or from the test customers "
-                                                               "(MOCK_CUSTOMERS) by customer_id")
+    customer: CustomerAccount | None = Field(None, description="The customer's account, as your platform knows it. "
+                                                               "Without it the bot answers without account data, or "
+                                                               "(MOCK_CUSTOMERS=true) looks a test customer up by "
+                                                               "customer_id")
     customer_ip: str | None = Field(None, description="Public IP of the customer's session; the show search uses it "
                                                       "to see the catalogue the customer sees")
     conversation_id: str | None = Field(None, max_length=128, description="Your conversation ID, for the logs only")
@@ -160,7 +155,7 @@ class HealthResponse(BaseModel):
     version: str
     model: str | None = None
     channels_loaded: bool | None = None
-    account_source: str | None = Field(None, description="request only | customer api | mock customers")
+    account_source: str | None = Field(None, description="request only | mock customers")
     auth: str | None = Field(None, description="api key | none (API_KEYS not set)")
 
 
@@ -184,7 +179,7 @@ class DebugConfig(BaseModel):
     screenshot_model: str
     effort: str
     auth_required: bool = Field(description="True when API_KEYS is set and /v1 calls need a key")
-    account_source: str = Field(description="request only | customer api | mock customers")
+    account_source: str = Field(description="request only | mock customers")
     mock_customers: bool = Field(description="True when GET /debug/customers lists generated test customers")
     limits: Limits
     conversations: int = Field(description="Conversations currently in the history")
