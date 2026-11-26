@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b070c">
+<title>BGTime support · конзола</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f26688'/%3E%3Ctext x='16' y='21' font-family='system-ui,sans-serif' font-size='13' font-weight='700' fill='%23140d14' text-anchor='middle'%3EBG%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="console.css">
+<script>
+  // Theme and hidden panels before first paint: the stored choice, else the system's and both panels shown.
+  try {
+    const t = localStorage.getItem('bgtime.theme'); if (t) document.documentElement.dataset.theme = t;
+    for (const side of ['left', 'right']) {
+      if (localStorage.getItem('bgtime.hide-' + side) === '1') document.documentElement.classList.add('hide-' + side);
+      const w = parseInt(localStorage.getItem('bgtime.width-' + side), 10);
+      if (w > 0) document.documentElement.style.setProperty('--' + side + '-user', w + 'px');
+    }
+  } catch {}
+</script>
+</head>
+<body>
+<svg hidden aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.5 3.5 0 0 1 5 5l-8.9 8.8a1.5 1.5 0 0 1-2.1-2.1l8.1-8.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 0h12l-2 4 2 4H5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <div class="scrim" id="scrim"></div>
+
+  <!-- Left: real conversations held through POST /v1/chat -->
+  <aside class="panel panel-left" id="panelLeft" aria-label="Разговори">
+    <div class="resizer" data-resize="left" role="separator" aria-orientation="vertical" aria-label="Ширина на панела с разговорите" tabindex="0" title="Влачи, за да смениш ширината; двоен клик я връща"></div>
+    <header class="panel-head">
+      <h2>Разговори</h2>
+      <span class="count" id="convCount"></span>
+    </header>
+    <div class="panel-actions">
+      <button class="btn btn-primary" id="newConv" type="button" title="Започни нов разговор (Alt+N)">
+        <svg><use href="#i-plus"/></svg>Нов разговор
+      </button>
+    </div>
+    <div class="search">
+      <svg><use href="#i-search"/></svg>
+      <input id="convFilter" type="search" placeholder="Търси разговор" aria-label="Търси разговор" autocomplete="off">
+    </div>
+    <ul class="conv-list" id="convList" aria-label="Списък с разговори"></ul>
+    <footer class="panel-foot" id="convFoot">
+      <span class="muted" id="convHint">История на сървъра</span>
+      <button class="btn btn-quiet btn-sm" id="clearConvs" type="button" hidden title="Изтрива цялата история на сървъра"><svg><use href="#i-trash"/></svg>Изтрий всички</button>
+    </footer>
+  </aside>
+
+  <!-- Centre: the chat -->
+  <main class="chat" id="chat">
+    <header class="topbar">
+      <button class="icon-btn toggle-panel" id="toggleLeft" type="button" data-toggle="left" aria-pressed="true" aria-label="Разговори" title="Скрий разговорите"><svg><use href="#i-list"/></svg></button>
+      <div class="who" id="who">
+        <div class="avatar" id="whoAvatar">·</div>
+        <div class="who-text">
+          <h1 id="whoName">Нов разговор</h1>
+          <span id="whoSub" class="muted"></span>
+        </div>
+      </div>
+      <span class="pill-escalated" id="pillEscalated" hidden><svg><use href="#i-flag"/></svg><span>Предаден на човек</span></span>
+      <button class="icon-btn" id="themeToggle" type="button" aria-label="Смени темата" title="Светла или тъмна тема">
+        <svg class="when-light"><use href="#i-sun"/></svg><svg class="when-dark"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-ghost btn-sm hide-narrow" href="/docs" target="_blank" rel="noopener">API docs<svg><use href="#i-ext"/></svg></a>
+      <button class="icon-btn toggle-panel" id="toggleRight" type="button" data-toggle="right" aria-pressed="true" aria-label="Клиент" title="Скрий клиента"><svg><use href="#i-user"/></svg></button>
+    </header>
+
+    <div class="log-wrap" id="logWrap">
+      <div class="log" id="log"></div>
+    </div>
+    <div class="drop-hint" aria-hidden="true">Пусни снимката тук</div>
+
+    <div class="composer-wrap">
+      <button class="to-bottom" id="toBottom" type="button" aria-label="Към последното съобщение"><svg><use href="#i-down"/></svg></button>
+      <div class="composer">
+        <div class="escalated-note" id="escalatedNote" hidden>
+          <span>Ботът предаде разговора на човек. Платформата би спряла да праща следващите съобщения към бота; тук можеш да продължиш за тест.</span>
+          <button class="link" type="button" data-action="new">Нов разговор</button>
+        </div>
+        <form id="form">
+          <div class="strip" id="strip" aria-label="Прикачени снимки"></div>
+          <div class="row">
+            <button class="icon-btn" id="attach" type="button" aria-label="Прикачи екранна снимка" title="Прикачи снимка (или Ctrl+V)"><svg><use href="#i-clip"/></svg></button>
+            <input id="file" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1">
+            <label class="sr-only" for="input">Съобщение</label>
+            <textarea id="input" rows="1" placeholder="Напиши като клиента…" autocomplete="off"></textarea>
+            <button class="send" id="send" type="submit" aria-label="Изпрати"><svg><use href="#i-send"/></svg></button>
+          </div>
+        </form>
+        <p class="footnote">Вика <code>POST /v1/chat/stream</code>: отговорът на <code>/v1/chat</code>, показан докато се пише. Търсенето на предавания и каналите идват от <a href="https://bgtime.tv" target="_blank" rel="noopener">bgtime.tv</a>.</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- Right: the customer the bot talks to, and what it sees -->
+  <aside class="panel panel-right" id="panelRight" aria-label="Клиент">
+    <div class="resizer" data-resize="right" role="separator" aria-orientation="vertical" aria-label="Ширина на панела с клиента" tabindex="0" title="Влачи, за да смениш ширината; двоен клик я връща"></div>
+    <header class="panel-head">
+      <h2>Клиент</h2>
+      <span class="count" id="custCount"></span>
+    </header>
+    <div class="panel-scroll">
+      <section class="picker" id="picker">
+        <div class="search">
+          <svg><use href="#i-search"/></svg>
+          <input id="custFilter" type="search" placeholder="Име, ID, държава, статус" aria-label="Търси клиент" autocomplete="off">
+        </div>
+        <ul class="cust-list" id="custList" aria-label="Тестови клиенти"></ul>
+      </section>
+      <section class="id-mode" id="idMode" hidden>
+        <label class="field">ID на клиента
+          <input id="customerId" type="text" autocomplete="off" placeholder="напр. 48213">
+        </label>
+        <p class="muted small" id="idModeHint"></p>
+      </section>
+
+      <div class="account-toggle">
+        <button class="btn btn-ghost btn-sm" id="toggleAccount" type="button" aria-expanded="false" aria-controls="account">
+          <svg><use href="#i-user"/></svg><span id="toggleAccountLabel">Покажи акаунта</span><svg class="chev"><use href="#i-down"/></svg>
+        </button>
+      </div>
+      <section class="account" id="account" aria-live="polite" hidden></section>
+
+      <label class="field api-key" id="apiKeyField" hidden>API ключ <small>X-API-Key</small>
+        <input id="apiKey" type="password" autocomplete="off" placeholder="един от API_KEYS">
+      </label>
+    </div>
+  </aside>
+</div>
+
+<template id="tplConv">
+  <li class="conv">
+    <button type="button" class="conv-main">
+      <span class="avatar sm"></span>
+      <span class="conv-text">
+        <span class="conv-top"><span class="conv-name"></span><time class="conv-time"></time></span>
+        <span class="conv-preview"></span>
+        <span class="conv-badges"></span>
+      </span>
+    </button>
+    <button type="button" class="icon-btn conv-del" aria-label="Изтрий разговора"><svg><use href="#i-trash"/></svg></button>
+  </li>
+</template>
+
+<script src="console.js"></script>
+</body>
+</html>
