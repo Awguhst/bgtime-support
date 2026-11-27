@@ -19,8 +19,9 @@ GUIDE_PAGE = '{"channels":[{"key":"novatv","title":"Нова ТВ"},{"key":"nova
 
 
 def search_page(query: str, uip: str) -> str:
-    """A search result page: 'Игри на волята' on Нова ТВ for everyone; 'Златното момче' on bTV Lady only
-    for viewers outside Bulgaria (the real site hides it for Bulgarian IPs)."""
+    """A search result page: 'Игри на волята' on Нова ТВ for everyone; 'Златното момче' on bTV Lady and
+    'Футбол efbet Лига' on Diema Sport (the DiemaXtra package, outside the guide) only for viewers outside
+    Bulgaria (the real site hides both for Bulgarian IPs)."""
     cards = []
     if "волята" in query:
         cards.append('<a href="/tv/program/100" class="show-item novatv"><span class="first-title">Игри на волята</span></a>')
@@ -31,6 +32,9 @@ def search_page(query: str, uip: str) -> str:
     if "момче" in query and not uip.startswith("212.5."):
         cards.append('<a href="/tv/program/200/9" class="show-item btvlady"><span class="first-title">Златното момче</span>'
                      '<span class="description">15.11.2026 20:00:00<br>еп. 143</span></a>')
+    if "efbet" in query.lower() and not uip.startswith("212.5."):
+        cards.append('<a href="/tv/program/300/4" class="show-item diemasport"><span class="first-title">Футбол efbet Лига</span>'
+                     '<span class="description">27.11.2026 20:25:00<br>Лудогорец - Левски</span></a>')
     return "<html><body>" + "".join(cards) + "</body></html>"
 
 

@@ -46,15 +46,24 @@ SURNAMES = [("Петров", "petrov"), ("Георгиев", "georgiev"), ("Ди
             ("Василев", "vasilev"), ("Михайлов", "mihaylov"), ("Атанасов", "atanasov"), ("Йорданов", "yordanov")]
 
 # Where Bulgarians abroad watch from: (country, weight, a public /24 that geolocates there). The site
-# applies its geo rules to the IP, so the Bulgarian ones matter most (bTV, Eurosport and Ring.bg hidden).
+# applies its geo rules to the IP, so the Bulgarian ones matter most (the bTV channels, Eurosport, Ring.bg
+# and Diema Sport hidden).
 COUNTRIES = [("DE", 6, "217.160.0."), ("GB", 5, "212.58.244."), ("ES", 4, "80.58.61."), ("IT", 3, "212.216.112."),
              ("GR", 3, "194.219.227."), ("US", 3, "8.8.8."), ("AT", 2, "195.3.96."), ("NL", 2, "194.109.6."),
              ("BE", 2, "195.238.2."), ("FR", 2, "212.27.40."), ("CY", 2, "212.31.96."), ("CH", 1, "195.186.1."),
              ("CA", 1, "64.71.255."), ("SE", 1, "195.67.199."), ("IE", 1, "159.134.0."), ("CZ", 1, "213.46.172."),
              ("BG", 4, "212.5.128.")]
 
-# The plans sold on bgtime.tv/plans (see context/bgtime.md): no annual plan, no free trial.
+# The plans sold on bgtime.tv (home page price list, checked on 27 November 2026): Стандартен план, and
+# Стандартен план + which adds the DiemaXtra package (Diema Sport 1, 2 and 3); each monthly or for 6 months.
+# No annual plan, no free trial. Regular prices in EUR (the site also shows them in лв.).
 PLANS = {"Standard": {"monthly": 10.99, "6-months": 49.99}, "Standard+": {"monthly": 17.99, "6-months": 79.99}}
+# The first month of a new monthly plan is sold at a promotional price that the site changes from visit to
+# visit (0.99 to 4.99 EUR for Standard on 27 November 2026); these are the prices one visit showed.
+FIRST_MONTH_PROMO = {"Standard": 2.99, "Standard+": 3.99}
+# Subscriptions bought in the apps are charged by the store, monthly, at the store's higher price (App Store
+# listings, November 2026; Google Play publishes only a price range, so the App Store figures stand in).
+STORE_PRICES = {"Standard": 11.99, "Standard+": 20.99}
 PERIOD_MONTHS = {"monthly": 1, "6-months": 6}
 DEVICES = ["Samsung Smart TV", "LG Smart TV", "Android TV box", "Apple TV", "Amazon Fire TV Stick", "iPhone", "iPad",
            "Android phone", "Android tablet", "Windows PC (browser)", "Mac (browser)", "Chromecast"]
@@ -115,10 +124,11 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
             continue
 
         plan = rng.choice(list(PLANS))
-        period = rng.choice(["monthly", "monthly", "monthly", "6-months"])
-        months = PERIOD_MONTHS[period]
-        amount = PLANS[plan][period]
         billed_via = rng.choice(["web"] * 7 + ["apple"] * 2 + ["google"])
+        # the apps sell monthly periods only, at the store price
+        period = rng.choice(["monthly", "monthly", "monthly", "6-months"]) if billed_via == "web" else "monthly"
+        months = PERIOD_MONTHS[period]
+        amount = PLANS[plan][period] if billed_via == "web" else STORE_PRICES[plan]
         if billed_via == "web":
             card = rng.choice(CARD_TYPES)
             payment_method = {"type": card}
@@ -126,13 +136,20 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
                 payment_method["last4"] = f"{rng.randint(0, 9999):04d}"
         else:
             payment_method = {"type": "app_store" if billed_via == "apple" else "google_play"}
-        started = today - dt.timedelta(days=rng.randint(12, 900))
+        # about a quarter of the active monthly web customers are still in their first, promotional month
+        recent = status == "active" and billed_via == "web" and period == "monthly" and rng.random() < 0.25
+        started = today - dt.timedelta(days=rng.randint(2, 27) if recent else rng.randint(12, 900))
         # the paid periods since the start: the current one ends at `period_end`
         period_end = add_months(started, months)
         while period_end <= today:
             period_end = add_months(period_end, months)
         paid_on = add_months(period_end, -months)
         payment = {"date": iso(paid_on), "amount_eur": amount, "result": "success"}
+        if billed_via != "web":
+            payment["note"] = f"charged by {'the App Store' if billed_via == 'apple' else 'Google Play'} at the store price"
+        elif period == "monthly" and paid_on == started:
+            payment.update(amount_eur=FIRST_MONTH_PROMO[plan],
+                           note="first month at the promotional price; the regular price applies from the next renewal")
         record.update(plan=plan, billing_period=period, started_at=iso(started), billed_via=billed_via,
                       payment_method=payment_method, registered_at=iso(started - dt.timedelta(days=rng.randint(0, 3))))
 

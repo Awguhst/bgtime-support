@@ -1,8 +1,9 @@
 """Show search and the channel list, from the public pages of bgtime.tv (no API, no login).
 
 The search page decides what it lists from the viewer's IP, passed as the `uip` query parameter: for an
-IP inside Bulgaria it hides the channels in GEO_HIDDEN_CHANNELS; for any other IP it lists everything.
-The program guide page ignores `uip`. (Observed on 19 November 2026.)
+IP inside Bulgaria it hides the channels in GEO_HIDDEN_CHANNELS and the Diema Sport channels in
+EXTRA_CHANNEL_NAMES; for any other IP it lists everything. The program guide page ignores `uip`.
+(Observed on 19 and 27 November 2026.)
 """
 from __future__ import annotations
 
@@ -30,8 +31,10 @@ CHANNEL_INFO = re.compile(r'"key":"([a-z0-9_-]+)","title":"((?:[^"\\]|\\.)*)"') 
 GEO_HIDDEN_CHANNELS = {"btvhd": "bTV", "btvaction": "bTV Action", "btvcinema": "bTV Cinema",
                        "btvcomedy": "bTV Comedy", "btvlady": "bTV Lady", "eurosport": "Eurosport",
                        "eurosport2": "Eurosport 2", "ringbg": "Ring.bg"}
-# Slugs the search returns for channels that are not in the program guide (extra packages): names only.
+# Slugs the search returns for channels that are not in the program guide: the DiemaXtra package (Diema Sport 1,
+# 2 and 3) that Стандартен план + adds to the base plan. The site hides these inside Bulgaria as well.
 EXTRA_CHANNEL_NAMES = {"diemasport": "Diema Sport", "diemasport2": "Diema Sport 2", "diemasport3": "Diema Sport 3"}
+HIDDEN_IN_BULGARIA = set(GEO_HIDDEN_CHANNELS.values()) | set(EXTRA_CHANNEL_NAMES.values())
 BULGARIA = {"bg", "bgr", "bulgaria", "българия"}  # how the account record may spell the country
 
 
@@ -184,13 +187,13 @@ class SiteClient:
                 abroad = []
             for one in abroad:
                 for item in one["shows_matching_name"] + one["recordings"]:
-                    if item["url"] not in seen and item["channel"] in GEO_HIDDEN_CHANNELS.values():
+                    if item["url"] not in seen and item["channel"] in HIDDEN_IN_BULGARIA:
                         seen.add(item["url"])
                         hidden.append({k: item[k] for k in ("title", "channel", "latest_aired", "url") if k in item})
             if hidden:
                 log.info("search hidden for uip=%s: %d entries", viewer["uip"], len(hidden))
 
-        hidden_names = ", ".join(sorted(set(GEO_HIDDEN_CHANNELS.values())))
+        hidden_names = ", ".join(sorted(HIDDEN_IN_BULGARIA))
         geo = ""
         if hidden:
             result["hidden_from_this_customer"] = hidden[:8]
@@ -207,6 +210,7 @@ class SiteClient:
             result["note"] = ("Results of all titles merged; matched_query says which title found each entry, and "
                               "entries whose title equals the query come first. The site shows only the newest "
                               "recordings (up to about 24) per search, so recordings_found is a lower bound. "
-                              "Dates are Bulgarian time. An entry with not_in_program_guide is on a channel that "
-                              "is not in the program guide (an extra package or not offered)." + geo)
+                              "Dates are Bulgarian time. An entry with not_in_program_guide is on a channel outside "
+                              "the program guide: Diema Sport, Diema Sport 2 and Diema Sport 3 are the DiemaXtra "
+                              "package, included in Стандартен план + only." + geo)
         return json.dumps(result, ensure_ascii=False), False

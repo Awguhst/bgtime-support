@@ -314,7 +314,7 @@
     if (a.status === 'cancelled') hints.push(['Отказан абонамент', `Достъпът е до ${fmtDate(a.access_until)}; нов план се избира на сайта.`]);
     if (a.status === 'expired') hints.push(['Изтекъл абонамент', 'Гледа само след нов план от сайта.']);
     if (a.status === 'no_subscription') hints.push(['Регистриран, без абонамент', 'Гледа само след избор на план.']);
-    if (a.country === 'BG') hints.push(['Гледа от България', 'Сайтът скрива bTV каналите, Eurosport и Ring.bg за този клиент; търсенето го отчита.']);
+    if (a.country === 'BG') hints.push(['Гледа от България', 'Сайтът скрива bTV каналите, Eurosport, Ring.bg и Diema Sport за този клиент; търсенето го отчита.']);
     for (const [title, text] of hints) {
       const h = el('p', 'hint-box');
       h.append(el('b', null, title + '. '), document.createTextNode(text));

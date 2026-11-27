@@ -55,6 +55,21 @@ async def test_search_from_abroad_finds_everything():
 
 
 @pytest.mark.anyio
+async def test_diema_sport_is_flagged_as_the_package_abroad_and_hidden_in_bulgaria():
+    settings = make_settings()
+    site = SiteClient(settings, transport=httpx.MockTransport(site_handler))
+    abroad = json.loads((await site.search_shows("efbet Лига", None, {"uip": "217.160.0.1", "country": "DE", "where": "DE"}))[0])
+    bulgaria = json.loads((await site.search_shows("efbet Лига", None, {"uip": BULGARIAN_IP, "country": "BG", "where": "BG"}))[0])
+    await site.aclose()
+    rec = abroad["recordings"][0]
+    assert rec["channel"] == "Diema Sport" and rec["not_in_program_guide"] is True
+    assert "DiemaXtra" in abroad["note"] and "hidden_from_this_customer" not in abroad
+    assert bulgaria["recordings"] == [] and bulgaria["shows_matching_name"] == []
+    assert bulgaria["hidden_from_this_customer"][0]["channel"] == "Diema Sport"
+    assert "not available inside Bulgaria" in bulgaria["note"]
+
+
+@pytest.mark.anyio
 async def test_site_down_is_reported_not_raised():
     settings = make_settings()
     site = SiteClient(settings, transport=httpx.MockTransport(lambda r: httpx.Response(502)))

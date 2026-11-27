@@ -321,7 +321,9 @@ first request.
   shows with channel, recordings found, when the latest aired and the show page link. Foreign shows
   are listed under their Bulgarian titles, so the bot sends alternative titles and all are searched
   in one call. The site lists what a viewer at the `uip` query parameter would see: inside Bulgaria
-  it hides bTV, bTV Action, bTV Cinema, bTV Comedy, bTV Lady, Eurosport, Eurosport 2 and Ring.bg.
+  it hides bTV, bTV Action, bTV Cinema, bTV Comedy, bTV Lady, Eurosport, Eurosport 2, Ring.bg and the
+  Diema Sport channels (the DiemaXtra package of Стандартен план +, which are outside the program
+  guide and come back flagged `not_in_program_guide`).
   The tool searches as the customer (`customer_ip`, else the account's `last_ip`, else
   `BGTIME_SEARCH_IP`) and, when the customer is in Bulgaria or nothing was found, once more from
   abroad, so the bot can say "the show is on bTV Lady, which is not available inside Bulgaria"
