@@ -29,7 +29,7 @@ def test_plain_reply(client, claude):
     call = claude.messages.calls[0]
     assert call["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert "Нова ТВ" in call["system"][0]["text"]  # the live channel list made it into the prompt
-    assert [t["name"] for t in call["tools"]] == ["search_shows"]  # no account given: no account tool
+    assert [t["name"] for t in call["tools"]] == ["search_shows", "read_link"]  # no account given: no account tool
 
 
 def test_account_tool_round_trip(client, claude):
@@ -41,7 +41,7 @@ def test_account_tool_round_trip(client, claude):
     assert r.status_code == 200
     assert r.json()["usage"]["tool_calls"] == ["get_customer_account"]
     first, second = claude.messages.calls
-    assert [t["name"] for t in first["tools"]] == ["get_customer_account", "search_shows"]
+    assert [t["name"] for t in first["tools"]] == ["get_customer_account", "search_shows", "read_link"]
     result = second["messages"][-1]["content"][0]
     assert result["type"] == "tool_result" and result["is_error"] is False
     assert json.loads(result["content"])["plan"] == "Standard"

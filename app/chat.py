@@ -1,4 +1,5 @@
-"""The chat: one request in, one reply out. Claude with the system prompt, the tool loop, the language guard."""
+"""The chat: one request in, one reply out. Claude with the system prompt, the tool loop, the language guard
+and the link guard."""
 from __future__ import annotations
 
 import asyncio
@@ -86,7 +87,8 @@ class ChatService:
                 raise HTTPException(status_code=422, detail=f"Message {i} is longer than {s.max_message_chars} characters")
 
         ctx = ToolContext(customer_id=req.customer_id, customer_ip=req.customer_ip,
-                          account=req.customer.model_dump(exclude_none=True) if req.customer else None)
+                          account=req.customer.model_dump(exclude_none=True) if req.customer else None,
+                          links=self.tools.customer_links(m.content for m in history if m.role == "user"))
         usage = Usage()
         messages: list[dict] = []
         screenshots: list[ScreenshotReport] = []
@@ -105,6 +107,9 @@ class ChatService:
             messages.pop(0)
         if not messages[-1]["content"].strip():
             raise HTTPException(status_code=422, detail="The message is empty")
+        # A link in the new message that is dangerous on the face of it: the bot is told (a <link_check> block
+        # in front of the customer's text), and the customer gets the warning whatever the bot then writes.
+        messages[-1]["content"] = self.tools.screen_links(history[-1].content, ctx) + messages[-1]["content"]
 
         channels = await self.site.channel_names()
         # cache_control on the system prompt: the large, stable context is cached between requests
@@ -112,18 +117,24 @@ class ChatService:
                    "cache_control": {"type": "ephemeral"}}]
         tools = self.tools.tools_for(ctx)
         tool_texts: list[str] = []
+        page_texts: list[str] = []  # of tool_texts, those that came from a web page (read_link)
+        events = on_event
+
+        async def without_text(event: dict) -> None:
+            if event["type"] != "delta":
+                await on_event(event)
 
         async with self._slots:
             try:
                 budget = s.max_tokens
                 for round_no in range(s.max_tool_rounds + 1):
-                    response = await self._create(system, tools, messages, budget, usage, on_event)
+                    response = await self._create(system, tools, messages, budget, usage, events)
                     if response.stop_reason == "max_tokens" and budget == s.max_tokens:
                         # The model's thinking plus the reply did not fit (high effort): once more with twice the room
                         budget *= 2
                         log.warning("customer=%s reply truncated at %d tokens; retrying with %d", req.customer_id,
                                     s.max_tokens, budget)
-                        response = await self._create(system, tools, messages, budget, usage, on_event)
+                        response = await self._create(system, tools, messages, budget, usage, events)
 
                     tool_uses = [b for b in response.content if b.type == "tool_use"]
                     if response.stop_reason != "tool_use" or not tool_uses or round_no == s.max_tool_rounds:
@@ -141,6 +152,12 @@ class ChatService:
                                  "error" if is_error else f"{len(text)} chars")
                         usage.tool_calls.append(tu.name)
                         tool_texts.append(text)
+                        if tu.name == "read_link":
+                            page_texts.append(text)
+                            if on_event and not is_error:
+                                # What is written after reading a web page goes through the link guard before
+                                # the customer sees any of it: it arrives whole, in the final event.
+                                events = without_text
                         blocks.append({"type": "tool_result", "tool_use_id": tu.id, "content": text, "is_error": is_error})
                     messages.append({"role": "user", "content": blocks})
 
@@ -155,10 +172,16 @@ class ChatService:
         escalate = ESCALATE_MARKER in reply
         reply = reply.replace(ESCALATE_MARKER, "").strip()
 
-        # Language guard: the model sometimes drops an English word into a Bulgarian reply. Fix it once.
-        # Words the customer wrote and text seen on their screenshots may be quoted back, so they are allowed.
         customer_text = " ".join(m.content for m in history if m.role == "user")
         customer_text += " " + " ".join(q for t in shot_texts for q in quoted_text(t))
+
+        # Link guard: after a web page was read, the reply keeps only the addresses that the prompt, the
+        # customer or the other tools account for.
+        trusted = [system[0]["text"], customer_text, *(t for t in tool_texts if t not in page_texts)]
+        reply = self.tools.guard_reply(reply, ctx, " ".join(trusted))
+
+        # Language guard: the model sometimes drops an English word into a Bulgarian reply. Fix it once.
+        # Words the customer wrote and text seen on their screenshots may be quoted back, so they are allowed.
         stray = stray_latin_words(reply, customer_text, " ".join(tool_texts), self.context.read(ContextFiles.BOT))
         if stray:
             try:
@@ -167,10 +190,14 @@ class ChatService:
             except anthropic.APIError as e:
                 log.warning("customer=%s language_fix_failed=%s stray=%s", req.customer_id, type(e).__name__, stray)
 
+        # A link that was not opened is always explained to the customer, whatever the model wrote.
+        reply = self.tools.add_link_notices(reply, ctx)
+
         usage.duration_ms = int((time.perf_counter() - started) * 1000)
         log.info("chat customer=%s conversation=%s input_tokens=%d cached_tokens=%d output_tokens=%d "
-                 "screenshots=%d tools=%s escalate=%s duration_ms=%d",
+                 "screenshots=%d tools=%s links=%s escalate=%s duration_ms=%d",
                  req.customer_id, req.conversation_id or "-", usage.input_tokens, usage.cache_read_tokens,
-                 usage.output_tokens, len(screenshots), ",".join(usage.tool_calls) or "-", escalate, usage.duration_ms)
-        return ChatResponse(reply=reply, escalate=escalate, screenshots=screenshots, request_id=request_id,
-                            conversation_id=req.conversation_id, usage=usage)
+                 usage.output_tokens, len(screenshots), ",".join(usage.tool_calls) or "-",
+                 ",".join(r.status for r in ctx.link_reports) or "-", escalate, usage.duration_ms)
+        return ChatResponse(reply=reply, escalate=escalate, screenshots=screenshots, links=ctx.link_reports,
+                            request_id=request_id, conversation_id=req.conversation_id, usage=usage)

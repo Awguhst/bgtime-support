@@ -494,7 +494,8 @@
   const sep = () => el('span', 'sep', '·');
 
   // ---------------------------------------------------------------- the streamed reply
-  const TOOL_LABEL = { search_shows: 'търси в bgtime.tv', get_customer_account: 'чете акаунта' };
+  const TOOL_LABEL = { search_shows: 'търси в bgtime.tv', get_customer_account: 'чете акаунта', read_link: 'отваря връзката' };
+  const LINK_LABEL = { ok: 'прочетена', unsafe: 'опасна', suspicious: 'съмнителна', blocked: 'не се отваря', inaccessible: 'недостъпна', limited: 'лимит' };
   // Each event from /v1/chat/stream, drawn into the bot's bubble: dots while the model starts, the text
   // as it is written, a note while a tool runs.
   function showProgress(bubble, ev) {
@@ -577,6 +578,12 @@
     if (u.screenshot_tokens) parts.push(`снимки ${u.screenshot_tokens}`);
     if (u.tool_calls && u.tool_calls.length) parts.push('инструменти: ' + u.tool_calls.join(', '));
     for (const p of parts) meta.append(sep(), el('span', null, p));
+    for (const l of data.links || []) {  // what happened to each link the bot tried to open
+      let host = l.url; try { host = new URL(l.final_url || l.url).host; } catch (e) { /* shown as written */ }
+      const chip = el('span', l.status === 'ok' ? null : 'flag', `връзка ${host}: ${LINK_LABEL[l.status] || l.status}`);
+      chip.title = l.status === 'ok' ? (l.title || l.final_url || '') : (l.reason || '');
+      meta.append(sep(), chip);
+    }
     if (data.escalate) meta.append(sep(), el('span', 'flag', 'предаден на човек'));
   }
 

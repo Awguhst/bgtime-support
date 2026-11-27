@@ -113,6 +113,21 @@ class ScreenshotReport(BaseModel):
     findings: str = Field(description="The analyst's full report; send it back as `findings` of the image on later turns")
 
 
+class LinkReport(BaseModel):
+    """What happened to a link from the customer that the bot tried to open."""
+
+    url: str = Field(description="The link as the customer wrote it")
+    status: Literal["ok", "unsafe", "suspicious", "blocked", "inaccessible", "limited"] = Field(
+        description="ok: the page was read. unsafe: on a blocklist of malicious sites. suspicious: imitates BGTime or "
+                    "hides its target. blocked: not a public web page (other protocol, private address, a download). "
+                    "inaccessible: the site did not deliver a page. limited: a rate limit. Only `ok` was opened.")
+    reason: str | None = Field(None, description="Why, as a short code (e.g. reputation, lookalike, private_address, timeout)")
+    notice: str | None = Field(None, description="The Bulgarian notice for the customer about a link that was not "
+                                                 "opened. It is already at the end of `reply`.")
+    final_url: str | None = Field(None, description="For ok: the address of the page that was read, after redirects")
+    title: str | None = Field(None, description="For ok: the page's title")
+
+
 class Usage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
@@ -124,7 +139,7 @@ class Usage(BaseModel):
 
 class ChatResponse(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{
-        "reply": "Абонаментът ви се подновява на 15 ноември 2026.", "escalate": False, "screenshots": [],
+        "reply": "Абонаментът ви се подновява на 15 ноември 2026.", "escalate": False, "screenshots": [], "links": [],
         "request_id": "4f1c0b2e9a7d4b3c", "conversation_id": "conv_8f2a",
         "usage": {"input_tokens": 6120, "output_tokens": 48, "cache_read_tokens": 5900,
                   "screenshot_tokens": 0, "tool_calls": ["get_customer_account"], "duration_ms": 2300},
@@ -134,6 +149,9 @@ class ChatResponse(BaseModel):
     escalate: bool = Field(description="True when the conversation should go to a human now")
     screenshots: list[ScreenshotReport] = Field(default_factory=list,
                                                 description="One report per image attached to the last message")
+    links: list[LinkReport] = Field(default_factory=list,
+                                    description="One report per link of the customer's that the bot tried to open "
+                                                "while answering; show a warning for any status other than ok")
     request_id: str
     conversation_id: str | None = Field(None, description="The request's conversation_id, echoed back")
     usage: Usage

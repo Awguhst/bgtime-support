@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     site_timeout_s: float = 15.0
     channel_list_ttl_s: int = 3600
 
+    # Links customers send (the read_link tool; README "Links from customers")
+    link_reader_enabled: bool = True
+    link_reputation_check: bool = True  # ask Quad9 and Cloudflare whether the host is a known malicious site
+    link_blocked_domains: str = ""  # comma-separated domains never opened (subdomains included), e.g. this service's own
+    link_timeout_s: float = 12.0  # one link, redirects included
+    link_max_bytes: int = 2_000_000  # of a page that are read; the rest is cut off
+    link_max_chars: int = 8000  # of the page's text that go to Claude
+    link_max_redirects: int = 4
+    link_max_per_request: int = 2  # links opened while answering one message
+    link_rate_per_customer: int = 10  # fetches per customer per 10 minutes (per worker process)
+    link_rate_global: int = 60  # fetches per minute (per worker process)
+    link_cache_ttl_s: int = 600  # a page read again within this time is not fetched again
+
     # Limits
     max_history: int = 20  # messages of the conversation passed to Claude
     max_message_chars: int = 4000
@@ -87,6 +100,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def link_blocked_domain_list(self) -> list[str]:
+        return [d.strip().lower().lstrip("*.") for d in self.link_blocked_domains.split(",") if d.strip()]
 
     @property
     def screenshot_model_name(self) -> str:

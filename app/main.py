@@ -28,6 +28,7 @@ from .routers.debug import console_router, mock_router, mount_debug_console
 from .screenshots import ScreenshotAnalyst
 from .tools import ToolRunner
 from .tools.account import AccountSource
+from .tools.links import LinkReader
 from .tools.shows import SiteClient
 
 log = logging.getLogger("bgtime")
@@ -127,12 +128,14 @@ async def lifespan(app: FastAPI):
     app.state.conversations = None
     if settings.debug_ui:  # the console's history of real conversations; never in production
         app.state.conversations = ConversationStore(HISTORY_FILE, settings.debug_history_limit)
-    app.state.chat = ChatService(settings, claude, context, site, ToolRunner(settings, accounts, site),
+    links = LinkReader(settings, getattr(app.state, "link_sandbox_override", None)) if settings.link_reader_enabled else None
+    app.state.chat = ChatService(settings, claude, context, site, ToolRunner(settings, accounts, site, links),
                                  ScreenshotAnalyst(claude, settings))
     channels = await site.channel_names()  # warm the channel list; the site being down is not fatal
-    log.info("started version=%s model=%s screenshot_model=%s account_source=%s channels=%d debug_ui=%s auth=%s",
-             __version__, settings.anthropic_model, settings.screenshot_model_name, accounts.mode,
-             len(channels), settings.debug_ui, "api key" if settings.api_key_set else "none")
+    log.info("started version=%s model=%s screenshot_model=%s account_source=%s channels=%d debug_ui=%s auth=%s "
+             "link_reader=%s", __version__, settings.anthropic_model, settings.screenshot_model_name, accounts.mode,
+             len(channels), settings.debug_ui, "api key" if settings.api_key_set else "none",
+             "off" if links is None else "on" if settings.link_reputation_check else "on, no reputation check")
     if not settings.api_key_set:
         log.warning("API_KEYS is not set: /v1 accepts requests without an API key. Set it before exposing the service.")
     if settings.mock_customers:
@@ -144,8 +147,10 @@ async def lifespan(app: FastAPI):
         await claude.close()
 
 
-def create_app(settings: Settings | None = None, *, claude=None, site: SiteClient | None = None) -> FastAPI:
-    """Build the application. `claude` and `site` can be replaced with test doubles."""
+def create_app(settings: Settings | None = None, *, claude=None, site: SiteClient | None = None,
+               link_sandbox=None) -> FastAPI:
+    """Build the application. `claude`, `site` and `link_sandbox` (what fetches the links customers send) can
+    be replaced with test doubles."""
     settings = settings or Settings()
     setup_logging(settings.log_level, settings.log_format)
 
@@ -159,6 +164,7 @@ def create_app(settings: Settings | None = None, *, claude=None, site: SiteClien
     app.state.settings = settings
     app.state.claude_override = claude
     app.state.site_override = site
+    app.state.link_sandbox_override = link_sandbox
 
     # Middleware order: outermost first. CORS only when origins are configured.
     if settings.cors_origin_list:

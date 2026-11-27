@@ -1,4 +1,5 @@
-"""Test doubles: a scripted Claude client and a bgtime.tv site served from canned HTML."""
+"""Test doubles: a scripted Claude client, a bgtime.tv site served from canned HTML and a link fetcher that
+never touches the network."""
 from __future__ import annotations
 
 import re
@@ -111,6 +112,22 @@ class FakeClaude:
         pass
 
 
+class FakeSandbox:
+    """Stands in for the fetcher process: answers every job with `result` (or with result(job) if callable)."""
+
+    PAGE = {"status": "ok", "host": "example.com", "final_url": "https://example.com/page", "title": "Example",
+            "description": "", "text": "Примерна страница за проверка.", "truncated": False, "bytes": 512,
+            "redirected": False}
+
+    def __init__(self, result=None):
+        self.result = result or self.PAGE
+        self.jobs: list[dict] = []
+
+    async def run(self, job: dict) -> dict:
+        self.jobs.append(job)
+        return self.result(job) if callable(self.result) else self.result
+
+
 def make_settings(**overrides) -> Settings:
     values = {"anthropic_api_key": "sk-ant-test", "api_keys": API_KEY, "debug_ui": True, "log_level": "WARNING",
               "claude_effort": "low", "mock_customers": False, "cors_origins": "", "anthropic_model": "claude-haiku-5-5",
@@ -138,10 +155,10 @@ def claude() -> FakeClaude:
     return FakeClaude()
 
 
-def make_client(settings: Settings, claude: FakeClaude | None = None) -> TestClient:
-    """An app with the fake Claude and the canned site; use as a context manager."""
+def make_client(settings: Settings, claude: FakeClaude | None = None, sandbox: FakeSandbox | None = None) -> TestClient:
+    """An app with the fake Claude, the canned site and a fake link fetcher; use as a context manager."""
     site = SiteClient(settings, transport=httpx.MockTransport(site_handler))
-    return TestClient(create_app(settings, claude=claude or FakeClaude(), site=site))
+    return TestClient(create_app(settings, claude=claude or FakeClaude(), site=site, link_sandbox=sandbox or FakeSandbox()))
 
 
 @pytest.fixture

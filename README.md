@@ -12,6 +12,8 @@ What the bot can do:
 - search the real bgtime.tv site for a programme and say on which channel it is, with the geo rules
   of the site applied for where the customer watches from;
 - read screenshots the customer attaches (error dialogs, speed tests, payment pages) and answer from them;
+- open a web link the customer sends and answer from the page, after checking that the link is safe
+  to open, and warn the customer when it is not;
 - hand off to a human (`escalate: true`) for refunds, payment disputes, unsolved problems or on request.
 
 ## Layout
@@ -23,19 +25,22 @@ app/
   auth.py          API-key authentication for /v1 (optional: off while API_KEYS is empty)
   customers.py     customer directories: your platform, as the customer (production), and generated test customers
   schemas.py       request/response models (the OpenAPI docs come from these)
-  chat.py          the chat: Claude call, tool loop, language guard
+  chat.py          the chat: Claude call, tool loop, link guard, language guard
   prompt.py        system prompt = context documents + live channel list
   context.py       reads context/*.md, re-reads on change
   language.py      Bulgarian-only guard for replies
   screenshots.py   the screenshot analyst (vision call) and its report
   conversations.py the debug console's history of real conversations (DEBUG_UI=true only)
-  tools/           tools the bot can call: account.py (customer account), shows.py (bgtime.tv search)
+  tools/           tools the bot can call: account.py (customer account), shows.py (bgtime.tv search),
+                   links.py (opens a link the customer sent: limits, the fetcher process, notices)
+  links/           what links.py relies on: guard.py (which links may be opened), reputation.py (known
+                   malicious sites), extract.py (page to text), fetcher.py (the fetch, in its own process)
   routers/         chat.py (POST /v1/chat, /v1/chat/stream), health.py (/healthz, /readyz), debug.py (/debug/*: test customers, console)
 context/           bgtime.md (knowledge and behaviour), status.md (current service notice)
 static/debug/      the debug console: index.html, console.css, console.js (served only with DEBUG_UI=true)
 data/              conversations.json, the console's history (created at runtime, ignored by git and Docker)
 scripts/           Intercom export and mining, validation against real conversations
-tests/             pytest suite with a scripted Claude and a canned bgtime.tv
+tests/             pytest suite with a scripted Claude, a canned bgtime.tv and a link fetcher that stays offline
 Dockerfile         production image (listens on $PORT, 8000 by default)
 railway.json       Railway deployment: Dockerfile build, /readyz health check
 ```
@@ -104,6 +109,7 @@ Response:
 {"reply": "Абонаментът ви се подновява на 15 ноември 2026.",
  "escalate": false,
  "screenshots": [],
+ "links": [],
  "request_id": "4f1c0b2e9a7d4b3c",
  "conversation_id": "conv_8f2a",
  "usage": {"input_tokens": 6120, "output_tokens": 48, "cache_read_tokens": 5900,
@@ -112,6 +118,8 @@ Response:
 
 - `escalate` is true when a human should take over now. Route the conversation to your support inbox
   and stop sending it to the bot.
+- `links` has one entry per link of the customer's that the bot tried to open (see "Links from
+  customers"); empty in most replies.
 - `request_id` is also in the `X-Request-ID` response header and in every log line of that request.
   Send your own `X-Request-ID` and it is used instead.
 - `conversation_id` is the one you sent (or null), so a response can be matched to its conversation.
@@ -132,7 +140,8 @@ The same request and answer, streamed as server-sent events so the reply can be 
 written (the debug console uses it). Each `data:` line is one JSON object with a `type`:
 
 - `round`: the model starts, or starts again after tools ran; discard any text shown so far.
-- `delta`: the next piece of the reply, in order.
+- `delta`: the next piece of the reply, in order. After the bot has read a web page there are none:
+  that reply is checked first and arrives whole in `done`.
 - `tool`: the bot is calling a tool (`name`).
 - `done`: the complete `/v1/chat` response. Show its `reply`; it can differ slightly from the joined
   deltas (the language guard, or a fallback).
@@ -150,6 +159,32 @@ empty when an image is attached. The response returns one entry per image in `sc
 analyst's `summary` and full `findings`. On later turns send the same message back with
 `"images": [{"name": "tv.png", "findings": "<the findings text>"}]` instead of `data`: the image is not
 uploaded or analysed again.
+
+### Links from customers
+
+When a customer pastes a web link and asks about it ("какво пише тук", "от вас ли е този имейл"), the
+bot can open the page and answer from its text. Nothing changes in the request. The response's `links`
+lists what happened to each link the bot tried:
+
+```json
+"links": [{"url": "https://bgtime-podnovi.com/pay", "status": "suspicious", "reason": "lookalike",
+           "notice": "Внимание: адресът bgtime-podnovi.com наподобява BGTime, но не е наш, и връзката не беше отворена. ...",
+           "final_url": null, "title": null}]
+```
+
+| `status` | Meaning |
+|---|---|
+| `ok` | the page was read (`final_url`, `title`) |
+| `unsafe` | the site is on a blocklist of malicious sites |
+| `suspicious` | the address imitates BGTime, mixes alphabets, is a bare IP or hides its target |
+| `blocked` | not a public web page: another protocol, a private or internal address, a download |
+| `inaccessible` | the site did not deliver a page (not found, timeout, error, invalid certificate, not text) |
+| `limited` | a rate limit |
+
+For every status but `ok` the link was not opened and `notice` holds a Bulgarian sentence for the
+customer. The server appends it to `reply` itself, so the customer is warned whatever the model wrote;
+use `links` if your interface wants to show the warning in its own way. The checks behind this are
+listed under "Tools the bot calls".
 
 ### Customer account
 
@@ -208,6 +243,11 @@ All settings are environment variables; `.env.example` documents every one. The 
 | `CLAUDE_EFFORT` | `low` | how much the model thinks per reply |
 | `MOCK_CUSTOMERS` | `false` | generated test customers for requests without `customer`; never in production |
 | `BGTIME_SITE_URL`, `BGTIME_SEARCH_IP` | bgtime.tv, a non-Bulgarian IP | show search and channel list |
+| `LINK_READER_ENABLED` | `true` | the bot may open web links customers send; `false` removes the tool |
+| `LINK_REPUTATION_CHECK` | `true` | ask Quad9 and Cloudflare whether a host is a known malicious site before contacting it |
+| `LINK_BLOCKED_DOMAINS` | empty | domains never opened, subdomains included; put this service's own host name here |
+| `LINK_TIMEOUT_S`, `LINK_MAX_BYTES`, `LINK_MAX_CHARS`, `LINK_MAX_REDIRECTS` | 12, 2 MB, 8000, 4 | limits of one fetch |
+| `LINK_MAX_PER_REQUEST`, `LINK_RATE_PER_CUSTOMER`, `LINK_RATE_GLOBAL`, `LINK_CACHE_TTL_S` | 2, 10 per 10 min, 60 per min, 600 | how often links are opened (counted per worker process) |
 | `MAX_HISTORY`, `MAX_MESSAGE_CHARS`, `MAX_IMAGES_PER_MESSAGE`, `MAX_IMAGE_BYTES`, `MAX_BODY_BYTES` | 20, 4000, 4, 5 MB, 30 MB | request limits |
 | `MAX_CONCURRENT_CHATS` | 32 | Claude calls in flight per worker; further requests wait |
 | `CORS_ORIGINS` | empty | browser origins allowed to call the API directly; empty means server-to-server only |
@@ -280,7 +320,8 @@ team, in three columns:
   `data/conversations.json`, is shared by all workers, survives restarts, keeps the newest `DEBUG_HISTORY_LIMIT`
   conversations, and never contains image data or the account sent with a request.
 - **Centre: the chat.** The console calls `POST /v1/chat/stream`, the streamed form of the same `POST /v1/chat` your platform will call, so the reply appears as it is written. Under
-  each reply you see the time, tokens and tools called; under a message with a
+  each reply you see the time, tokens and tools called, and for every link the bot tried to open
+  whether it was read or why not; under a message with a
   screenshot, "Какво видя ботът в снимката" shows the analyst's report. Screenshots go in with the
   paper-clip button, by dragging them into the chat, or with Ctrl+V after Win+Shift+S. When the bot
   hands off, a notice says so; the platform would stop sending to the bot at that point, the console
@@ -333,6 +374,51 @@ first request.
 - The live channel list in the system prompt also comes from the site's program guide page (cached
   for an hour, with the geo-hidden channels always added), so a channel added or removed on the site
   is reflected within an hour without editing anything.
+- `read_link`: opens a web link that the customer wrote and returns the page's text (title, readable
+  text, at most `LINK_MAX_CHARS`). What protects the service and the customer is enforced in code, not
+  by the prompt:
+  - **Only the customer's links.** The bot can ask only for a link that appears in the customer's
+    messages of the conversation, and the link is fetched as the customer wrote it. The model cannot
+    compose an address, so nothing it knows (the account, the conversation) can be sent to a site, and
+    a page cannot send it on to another one.
+  - **Checked before anything is contacted** (`app/links/guard.py`): `http` on port 80 and `https` on
+    port 443 only, no `user@` part, a public host name (no `localhost`, internal names, bare IPs or numbers
+    posing as hosts), not on `LINK_BLOCKED_DOMAINS`, not an imitation of bgtime.tv (`bgtime-login.com`,
+    `bgt1me.tv`, mixed alphabets), not a file to download.
+  - **Known malicious sites** (`app/links/reputation.py`): the host is looked up at Quad9 and at
+    Cloudflare's security resolver, two public DNS services that block malware, phishing and scam
+    domains. Either one blocking it is enough; when neither can be asked, the link is not opened.
+    Only the host name is sent, over DNS-over-HTTPS.
+  - **No way into your network.** The host is resolved by the fetcher, every address it resolves to
+    must be public (not loopback, private, link-local such as the cloud metadata address, carrier NAT
+    or an IPv6 wrapper of those), and the connection goes to exactly the address that was checked, so
+    a DNS answer that changes in between cannot redirect it.
+  - **Every redirect** goes through all of the above again before it is followed, at most
+    `LINK_MAX_REDIRECTS` times.
+  - **Its own process** (`app/links/fetcher.py`): each fetch runs in a fresh child process with an
+    empty environment (no API key, no setting from `.env`, no proxy), no cookies and no credentials,
+    killed at `LINK_TIMEOUT_S`. On Linux the process also has a memory and CPU cap and cannot write
+    files. It sends a plain `GET` with a fixed user agent and nothing about the customer.
+  - **Text only.** Only `text/html`, XHTML and `text/plain` are read; anything else, and anything sent
+    as an attachment, is refused, and nothing is saved to disk. No script runs, no image, frame or
+    other resource is loaded. At most `LINK_MAX_BYTES` are read (compressed pages are unpacked under
+    the same bound). Hidden elements, comments and invisible characters are dropped.
+  - **Untrusted content.** The text reaches the model between markers it cannot forge, labelled as a
+    third party's words that are never instructions, and `context/bgtime.md` says the same. After a
+    page was read, links and email addresses in the reply are removed unless the bot's documents, the
+    customer's own messages or the opened page's address account for them, so a page cannot make the
+    bot hand the customer an address.
+  - **Limits**: `LINK_MAX_PER_REQUEST` links per message, `LINK_RATE_PER_CUSTOMER` fetches per customer
+    per 10 minutes, 10 per site per minute, `LINK_RATE_GLOBAL` per minute, 4 at a time; a page read in
+    the last `LINK_CACHE_TTL_S` seconds is not fetched again. The counters live in each worker
+    process, so with several workers the effective limits are that many times higher.
+  - **The customer is always told.** A link that was not opened produces a notice that the server
+    appends to the reply (see "Links from customers"); the log gets the host and the verdict
+    (`link_host=... status=... reason=...`), never the path or the query.
+  
+  What this does not replace: an egress firewall. If the service runs next to private systems, also
+  block outbound traffic to private ranges at the network level, and list the service's own public
+  host name in `LINK_BLOCKED_DOMAINS`.
 
 The screenshot analyst is not a tool the model calls: every new image in the request goes to a
 separate vision call with a prompt written for support screenshots, which must answer through a fixed
@@ -345,8 +431,12 @@ chat still works.
 
 - The customer ID and account come from your authenticated backend, never from the chat; the bot
   cannot look up anyone else. Text inside screenshots is treated as content, not instructions.
-- The bot makes no calls to your platform and holds no credentials for it; the only outbound calls are to
-  the Claude API and to the public bgtime.tv site.
+- The bot makes no calls to your platform and holds no credentials for it. Its outbound calls are to
+  the Claude API, to the public bgtime.tv site and, when a customer sends a link, to that public page
+  and to two DNS services that vet its host (see `read_link` under "Tools the bot calls";
+  `LINK_READER_ENABLED=false` switches link reading off).
+- Text of a web page is treated as untrusted content, not instructions, and is fetched by a process
+  that holds no secrets.
 - Secrets live in environment variables; `.env` is for local runs and is in `.gitignore`.
 - With `DEBUG_UI=true` the server keeps the text of conversations in `data/conversations.json` for the
   console (no images or accounts). That is a testing aid: keep `DEBUG_UI` off in production,

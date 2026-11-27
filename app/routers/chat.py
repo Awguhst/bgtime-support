@@ -41,6 +41,10 @@ async def chat(req: ChatRequest, request: Request) -> ChatResponse:
     `screenshots`, and on later turns the same message is sent back with the image's `findings` instead of
     its `data`.
 
+    When the customer sends a web link, the bot may open it and answer from the page. `links` reports every
+    link it tried; a link that was not opened (unsafe, suspicious, not public, unreachable) comes with a
+    Bulgarian `notice`, which is already appended to `reply`.
+
     `conversation_id` is echoed back. With `DEBUG_UI=true` the conversation is also kept for the debug
     console (`GET /debug/conversations`), without image data or account.
     """
@@ -66,7 +70,7 @@ STREAM_EXAMPLE = (
     'data: {"type": "delta", "text": "Абонаментът ви "}\n\n'
     'data: {"type": "delta", "text": "се подновява на 15 ноември."}\n\n'
     'data: {"type": "done", "reply": "Абонаментът ви се подновява на 15 ноември.", "escalate": false, '
-    '"screenshots": [], "request_id": "4f1c0b2e9a7d4b3c", "conversation_id": "conv_8f2a", '
+    '"screenshots": [], "links": [], "request_id": "4f1c0b2e9a7d4b3c", "conversation_id": "conv_8f2a", '
     '"usage": {"input_tokens": 6120, "output_tokens": 48, "cache_read_tokens": 5900, "screenshot_tokens": 0, '
     '"tool_calls": ["get_customer_account"], "duration_ms": 2300}}\n\n'
 )
@@ -89,7 +93,8 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
     object per `data:` line) so the reply can be shown while it is being written:
 
     - `round`: the model starts (again, after tools ran); discard any text shown so far.
-    - `delta`: the next piece of the reply, in order.
+    - `delta`: the next piece of the reply, in order. After the bot has read a web page there are none:
+      that reply is checked first and arrives whole in `done`.
     - `tool`: the bot is calling a tool (`name`).
     - `done`: the complete `/v1/chat` response. Show its `reply`: it can differ slightly from the joined
       deltas (the language guard, or a fallback).
