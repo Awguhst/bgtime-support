@@ -448,7 +448,6 @@
       const meta = last.querySelector('.turn-meta');
       meta.append(sep(), el('span', null, `общо ${conv.requests} заявки, ${(conv.usage.duration_ms / 1000).toFixed(1)} s, вход ${conv.usage.input_tokens}, изход ${conv.usage.output_tokens}`));
       if (conv.usage.tool_calls.length) meta.append(sep(), el('span', null, 'инструменти: ' + [...new Set(conv.usage.tool_calls)].join(', ')));
-      if (conv.last_request_id) meta.append(sep(), el('code', null, conv.last_request_id));
     }
     setEscalated(conv.escalate);
     setHash(conv.conversation_id);
@@ -578,7 +577,6 @@
     if (u.screenshot_tokens) parts.push(`снимки ${u.screenshot_tokens}`);
     if (u.tool_calls && u.tool_calls.length) parts.push('инструменти: ' + u.tool_calls.join(', '));
     for (const p of parts) meta.append(sep(), el('span', null, p));
-    if (data.request_id) meta.append(sep(), el('code', null, data.request_id));
     if (data.escalate) meta.append(sep(), el('span', 'flag', 'предаден на човек'));
   }
 
@@ -729,7 +727,7 @@
       botTurn.meta.hidden = false;
       showMeta(botTurn.meta, { ...data, escalate: true }, ms);
       setEscalated(true);
-      notice(`503: ${data.detail} (заявка ${data.request_id})`);
+      notice(`503: ${data.detail}`);
       state.busy = false; $('send').disabled = false;
       loadConversations();
       return;

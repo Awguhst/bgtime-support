@@ -279,7 +279,7 @@ team, in three columns:
   `data/conversations.json`, is shared by all workers, survives restarts, keeps the newest `DEBUG_HISTORY_LIMIT`
   conversations, and never contains image data or the account sent with a request.
 - **Centre: the chat.** The console calls `POST /v1/chat/stream`, the streamed form of the same `POST /v1/chat` your platform will call, so the reply appears as it is written. Under
-  each reply you see the time, tokens, tools called and the request ID; under a message with a
+  each reply you see the time, tokens and tools called; under a message with a
   screenshot, "Какво видя ботът в снимката" shows the analyst's report. Screenshots go in with the
   paper-clip button, by dragging them into the chat, or with Ctrl+V after Win+Shift+S. When the bot
   hands off, a notice says so; the platform would stop sending to the bot at that point, the console
