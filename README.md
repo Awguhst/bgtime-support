@@ -52,7 +52,7 @@ copy .env.example .env            # then set ANTHROPIC_API_KEY, DEBUG_UI=true an
 uvicorn app.main:create_app --factory --port 8000
 ```
 
-- Debug console: http://localhost:8000/debug/, with 24 generated test customers to talk as
+- Debug console: http://localhost:8000/debug/, with 25 generated test customers to talk as
 - API docs: http://localhost:8000/docs (Swagger UI) and http://localhost:8000/redoc
 - Tests: `python -m pytest`
 
@@ -162,8 +162,9 @@ The bot gets the account in one of two ways, and never from the chat text:
    `last_ip` for the show search; see the request example in `/docs`. Extra fields are passed on to the
    model as they are. Without `customer` the bot answers without account data and says so when asked.
 2. **Generated test customers** (testing). `MOCK_CUSTOMERS=true` gives the bot a deterministic set of
-   24 customers covering active, failed payment, cancelled, expired and never-subscribed accounts, web,
-   Apple and Google billing, a dozen countries and a few viewers in Bulgaria (for the geo rules). They
+   25 customers covering active, failed payment, cancelled, expired and never-subscribed accounts, web,
+   Apple and Google billing, a dozen countries, a few viewers in Bulgaria (for the geo rules) and one in
+   the United States (`c_1025`, always present whatever the seed). They
    are served at `GET /debug/customers` and `GET /debug/customers/{customer_id}`, and when a request
    carries no `customer` the bot looks them up by `customer_id`, so the console can switch between them.
    The startup log and `/readyz` (`account_source`) say whether they are on.
@@ -287,7 +288,7 @@ team, in three columns:
   system and can be switched in the top bar, where two buttons also hide or show either side panel.
   The panels scale with the window and can be dragged wider or narrower by their inner edge (double-click
   restores the default); both choices are remembered in the browser.
-- **Right: the customer.** The 24 generated customers (filter by name, ID, country or status); picking
+- **Right: the customer.** The 25 generated customers (filter by name, ID, country or status); picking
   one starts a new conversation as that customer. Below it, the account as the server has it: the
   current paid period as a bar from the last charge to the next one (or to the end of access), the
   plan, payment method, last payment, devices and location, and notes on what the bot must do for that

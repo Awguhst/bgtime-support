@@ -15,11 +15,14 @@ TODAY = dt.date(2026, 11, 26)
 def test_generated_customers_are_deterministic_varied_and_consistent():
     first, second = generate_customers(24, 2026, TODAY), generate_customers(24, 2026, TODAY)
     assert first == second and first != generate_customers(24, 7, TODAY)
-    assert len({c["customer_id"] for c in first}) == 24
-    assert len({c["name"] for c in first}) == 24
+    assert len({c["customer_id"] for c in first}) == 25  # 24 generated plus the pinned US viewer
+    assert len({c["name"] for c in first}) == 25
     assert {c["status"] for c in first} == {"active", "payment_failed", "cancelled", "expired", "no_subscription"}
     assert {c["billed_via"] for c in first} >= {"web", "apple"}
     assert any(c["country"] == "BG" and c["last_ip"].startswith("212.5.128.") for c in first)  # the geo case
+    us = first[-1]
+    assert us["customer_id"] == "c_1025" and us["country"] == "US" and us["plan"] == "Standard+"
+    assert us["status"] == "active" and "Roku" in us["active_devices"]
     for c in first:
         CustomerRecord.model_validate(c)  # the shape the request's `customer` field takes
         assert c["email"].endswith("@example.com")
@@ -41,7 +44,7 @@ def test_mock_customer_endpoints_serve_accounts_in_the_request_shape():
     with make_client(make_settings(mock_customers=True)) as client:
         assert client.get("/readyz").json()["account_source"] == "mock customers"
         listed = client.get("/debug/customers").json()
-        assert len(listed) == 24 and listed[0]["customer_id"] == "c_1001"
+        assert len(listed) == 25 and listed[0]["customer_id"] == "c_1001"
         one = client.get("/debug/customers/c_1001")
         assert one.status_code == 200 and one.json() == listed[0]
         missing = client.get("/debug/customers/nobody")

@@ -5,9 +5,9 @@ request, and the bot fetches nothing itself.
 
 Testing: `MockCustomerDirectory` (MOCK_CUSTOMERS=true) holds a generated, deterministic set of
 customers that covers the cases the bot must handle: active, failed payment, cancelled, expired, never
-subscribed; billed on the web, through Apple or through Google; watching from a dozen countries and from
-Bulgaria. The bot looks them up by `customer_id`, and the same records are served at /debug/customers,
-so the debug console lists them and can switch between them.
+subscribed; billed on the web, through Apple or through Google; watching from a dozen countries, from
+Bulgaria and from the United States. The bot looks them up by `customer_id`, and the same records are
+served at /debug/customers, so the debug console lists them and can switch between them.
 """
 from __future__ import annotations
 
@@ -82,9 +82,44 @@ def add_months(day: dt.date, months: int) -> dt.date:
     return dt.date(year, month, min(day.day, last[month - 1]))
 
 
+def current_period(started: dt.date, months: int, today: dt.date) -> tuple[dt.date, dt.date]:
+    """The paid period that contains `today` for a subscription started on `started`: (paid on, ends on)."""
+    period_end = add_months(started, months)
+    while period_end <= today:
+        period_end = add_months(period_end, months)
+    return add_months(period_end, -months), period_end
+
+
+def pinned_customers(first_id: int, today: dt.date) -> list[dict]:
+    """Hand-written customers appended after the generated ones: cases the set must always contain whatever
+    the seed. Their IDs continue the generated sequence."""
+    iso = dt.date.isoformat
+    # A viewer in the United States on Стандартен план +, paying monthly on the website: the case for "do I
+    # get the Premier League from here", for a Roku, and for a time zone far from Bulgaria. 73.0.0.0/8 is
+    # Comcast, so the IP geolocates to the US and the site shows this customer everything.
+    started = add_months(today, -8) - dt.timedelta(days=12)
+    paid_on, period_end = current_period(started, 1, today)
+    us_viewer = {
+        "customer_id": f"c_{first_id}",
+        "name": "Стефан Караджов",
+        "email": "stefan.karadzhov@example.com",
+        "country": "US",
+        "last_ip": "73.162.0.77",
+        "registered_at": iso(started - dt.timedelta(days=1)), "plan": "Standard+", "billing_period": "monthly",
+        "status": "active",
+        "started_at": iso(started), "renews_at": iso(period_end), "cancelled_at": None, "access_until": None,
+        "expired_at": None,
+        "billed_via": "web", "payment_method": {"type": "visa", "last4": "4821"}, "auto_renew": True,
+        "active_devices": ["Roku", "iPhone", "Samsung Smart TV"],
+        "last_payment": {"date": iso(paid_on), "amount_eur": PLANS["Standard+"]["monthly"], "result": "success"},
+    }
+    return [us_viewer]
+
+
 def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt.date | None = None) -> list[dict]:
-    """A deterministic set of plausible customers. Same count and seed: same customers (the dates move
-    with `today`, so renewals stay in the future and failures recent)."""
+    """A deterministic set of plausible customers: `count` generated ones followed by the hand-written ones
+    in `pinned_customers`. Same count and seed: same customers (the dates move with `today`, so renewals
+    stay in the future and failures recent)."""
     today = today or dt.date.today()
     rng = random.Random(seed)
     statuses = (STATUS_MIX * (count // len(STATUS_MIX) + 1))[:count]
@@ -139,11 +174,7 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
         # about a quarter of the active monthly web customers are still in their first, promotional month
         recent = status == "active" and billed_via == "web" and period == "monthly" and rng.random() < 0.25
         started = today - dt.timedelta(days=rng.randint(2, 27) if recent else rng.randint(12, 900))
-        # the paid periods since the start: the current one ends at `period_end`
-        period_end = add_months(started, months)
-        while period_end <= today:
-            period_end = add_months(period_end, months)
-        paid_on = add_months(period_end, -months)
+        paid_on, period_end = current_period(started, months, today)  # the paid period that contains today
         payment = {"date": iso(paid_on), "amount_eur": amount, "result": "success"}
         if billed_via != "web":
             payment["note"] = f"charged by {'the App Store' if billed_via == 'apple' else 'Google Play'} at the store price"
@@ -170,6 +201,7 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
             record.update(expired_at=iso(expired_on), auto_renew=False, last_payment={
                 "date": iso(add_months(expired_on, -months)), "amount_eur": amount, "result": "success"})
         customers.append(record)
+    customers.extend(pinned_customers(1001 + count, today))
     return customers
 
 
