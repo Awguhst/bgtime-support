@@ -33,7 +33,7 @@
   const STATUS_LABEL = { active: 'активен', payment_failed: 'отказано плащане', cancelled: 'отказан', expired: 'изтекъл', no_subscription: 'без абонамент' };
   const PERIOD_LABEL = { monthly: 'месечен', '6-months': '6 месеца' };
   const VIA_LABEL = { web: 'сайта', apple: 'Apple', google: 'Google' };
-  const METHOD_LABEL = { visa: 'Visa', mastercard: 'Mastercard', revolut_pay: 'Revolut Pay', google_pay: 'Google Pay', apple_pay: 'Apple Pay', app_store: 'App Store', google_play: 'Google Play' };
+  const METHOD_LABEL = { visa: 'Visa', mastercard: 'Mastercard', paypal: 'PayPal', revolut_pay: 'Revolut Pay', google_pay: 'Google Pay', apple_pay: 'Apple Pay', app_store: 'App Store', google_play: 'Google Play' };
   const SOURCE_LABEL = { 'mock customers': 'генерирани тестови клиенти', 'request only': 'акаунтът идва със заявката' };
   // One starter per thing the bot does: the account, a policy, a technical problem, a show search (the last
   // two written in Latin letters, as many customers do).
