@@ -96,7 +96,8 @@ def pinned_customers(first_id: int, today: dt.date) -> list[dict]:
     iso = dt.date.isoformat
     # A viewer in the United States on Стандартен план +, paying monthly on the website: the case for "do I
     # get the Premier League from here", for a Roku, and for a time zone far from Bulgaria. 73.0.0.0/8 is
-    # Comcast, so the IP geolocates to the US and the site shows this customer everything.
+    # Comcast, so the IP geolocates to the US. The site search lists every channel for this customer, although
+    # some channels do not work in the US (the team's list is in context/bgtime.md).
     started = add_months(today, -8) - dt.timedelta(days=12)
     paid_on, period_end = current_period(started, 1, today)
     us_viewer = {

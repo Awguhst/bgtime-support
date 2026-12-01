@@ -309,12 +309,14 @@
     box.appendChild(card);
 
     const hints = [];
-    if (a.billed_via === 'apple' || a.billed_via === 'google') hints.push(['Платено през ' + (a.billed_via === 'apple' ? 'Apple' : 'Google'), 'Отказ и възстановяване стават там, не през бота.']);
+    if (a.billed_via === 'apple') hints.push(['Платено през Apple', 'Отказ и възстановяване стават там, не през бота.']);
+    if (a.billed_via === 'google') hints.push(['Платено през Google', 'Отказът става в Google Play; възстановяване на сума прави екипът, ботът предава.']);
     if (a.status === 'payment_failed') hints.push(['Последното плащане е отказано', 'Ботът обяснява и предава на екипа; не може да повтори плащането.']);
     if (a.status === 'cancelled') hints.push(['Отказан абонамент', `Достъпът е до ${fmtDate(a.access_until)}; нов план се избира на сайта.`]);
     if (a.status === 'expired') hints.push(['Изтекъл абонамент', 'Гледа само след нов план от сайта.']);
     if (a.status === 'no_subscription') hints.push(['Регистриран, без абонамент', 'Гледа само след избор на план.']);
     if (a.country === 'BG') hints.push(['Гледа от България', 'Сайтът скрива bTV каналите, Eurosport, Ring.bg и Diema Sport за този клиент; търсенето го отчита.']);
+    if (a.country === 'US') hints.push(['Гледа от САЩ', 'Eurosport, National Geographic, Discovery, TLC, Star, AXN, Disney, Cartoon Network и още няколко канала не работят там; търсенето на сайта все пак ги показва.']);
     for (const [title, text] of hints) {
       const h = el('p', 'hint-box');
       h.append(el('b', null, title + '. '), document.createTextNode(text));
