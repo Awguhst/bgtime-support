@@ -4,8 +4,8 @@ In production it always does: your backend sends the account as JSON in the `cus
 request, and the bot fetches nothing itself.
 
 Testing: `MockCustomerDirectory` (MOCK_CUSTOMERS=true) holds a generated, deterministic set of
-customers that covers the cases the bot must handle: active, failed payment, cancelled, expired, never
-subscribed; billed on the web, through Apple or through Google; watching from a dozen countries, from
+customers that covers the cases the bot must handle: active, suspended (a declined payment), canceled,
+ended, never subscribed; billed on the web, through Apple or through Google; watching from a dozen countries, from
 Bulgaria and from the United States. The bot looks them up by `customer_id`, and the same records are
 served at /debug/customers, so the debug console lists them and can switch between them.
 """
@@ -21,6 +21,9 @@ from .config import Settings
 
 class CustomerDirectory(Protocol):
     name: str
+
+    def knows(self, customer_id: str) -> bool:
+        """Whether this ID is one of the directory's customers."""
 
     async def get(self, customer_id: str) -> dict | None:
         """The account as a JSON object, or None when the customer does not exist."""
@@ -70,8 +73,10 @@ DEVICES = ["Samsung Smart TV", "LG Smart TV", "Android TV box", "Apple TV", "Ama
 CARD_TYPES = ["visa", "visa", "mastercard", "mastercard", "revolut_pay", "google_pay", "apple_pay"]
 
 # Twelve customers in this order, repeated and shuffled: a balanced mix whatever the count.
-STATUS_MIX = ["active", "active", "active", "payment_failed", "active", "cancelled",
-              "active", "active", "expired", "active", "no_subscription", "active"]
+# The statuses are the platform's four: active, canceled, suspended, ended. None is a registered customer who
+# never subscribed (no plan, no status).
+STATUS_MIX = ["active", "active", "active", "suspended", "active", "canceled",
+              "active", "active", "ended", "active", None, "active"]
 
 
 def add_months(day: dt.date, months: int) -> dt.date:
@@ -153,7 +158,7 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
             "active_devices": rng.sample(DEVICES, rng.choice([1, 1, 2, 2, 3])),
             "last_payment": None,
         }
-        if status == "no_subscription":
+        if status is None:
             record["registered_at"] = iso(today - dt.timedelta(days=rng.randint(0, 45)))
             record["active_devices"] = record["active_devices"][:1]
             customers.append(record)
@@ -187,17 +192,18 @@ def generate_customers(count: int = MOCK_COUNT, seed: int = MOCK_SEED, today: dt
 
         if status == "active":
             record.update(renews_at=iso(period_end), auto_renew=True, last_payment=payment)
-        elif status == "payment_failed":
+        elif status == "suspended":
+            # the renewal payment was declined: no access until a payment goes through
             due = today - dt.timedelta(days=rng.randint(0, 5))
             record.update(renews_at=iso(due), auto_renew=True, last_payment={
                 "date": iso(due), "amount_eur": amount, "result": "declined",
                 "reason": rng.choice(["insufficient_funds", "card_expired", "do_not_honor"])})
-        elif status == "cancelled":
+        elif status == "canceled":
             # cancelled during the current paid period: access runs until the period ends
             cancelled_on = today - dt.timedelta(days=rng.randint(0, 20))
             record.update(cancelled_at=iso(cancelled_on), access_until=iso(period_end), auto_renew=False,
                           last_payment=payment)
-        elif status == "expired":
+        elif status == "ended":
             expired_on = today - dt.timedelta(days=rng.randint(5, 400))
             record.update(expired_at=iso(expired_on), auto_renew=False, last_payment={
                 "date": iso(add_months(expired_on, -months)), "amount_eur": amount, "result": "success"})
@@ -216,6 +222,9 @@ class MockCustomerDirectory:
 
     def list(self) -> list[dict]:
         return [copy.deepcopy(c) for c in self._records.values()]
+
+    def knows(self, customer_id: str) -> bool:
+        return customer_id in self._records
 
     async def get(self, customer_id: str) -> dict | None:
         record = self._records.get(customer_id)

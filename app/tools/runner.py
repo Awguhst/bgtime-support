@@ -17,7 +17,8 @@ ACCOUNT_TOOL = {
         "Returns the account of the customer you are currently talking to: subscription plan, status, "
         "renewal date, platform it is billed through (web, apple, google), payment method, last payment, "
         "auto-renewal and connected devices. Call it whenever the question involves the customer's "
-        "subscription, renewal, payment, devices or account. Takes no parameters."
+        "subscription, renewal, payment, devices or account, and first of all when the customer says they "
+        "cannot watch anything at all (the subscription may not be active). Takes no parameters."
     ),
     "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
 }

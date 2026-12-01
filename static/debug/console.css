@@ -225,9 +225,8 @@ html.resizing .app * { transition: none !important; }
 :root[data-theme="light"] .avatar.bot { color: #fff; background: linear-gradient(135deg, #e65382, var(--accent) 55%, var(--accent-hover)); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex-shrink: 0; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
 .dot.active { background: var(--ok); box-shadow: 0 0 0 3px rgb(95 189 124 / .18); }
-.dot.payment_failed { background: var(--warn); box-shadow: 0 0 0 3px rgb(245 158 11 / .18); }
-.dot.cancelled, .dot.expired { background: var(--danger); box-shadow: 0 0 0 3px rgb(242 58 58 / .18); }
-.dot.no_subscription { background: var(--faint); }
+.dot.suspended { background: var(--warn); box-shadow: 0 0 0 3px rgb(245 158 11 / .18); }
+.dot.canceled, .dot.ended { background: var(--danger); box-shadow: 0 0 0 3px rgb(242 58 58 / .18); }
 
 /* ---- left: conversations ---- */
 .conv-list { list-style: none; margin: 0; padding: 2px 10px 10px; flex: 1; min-height: 0; overflow-y: auto; }
@@ -381,8 +380,8 @@ html.resizing .app * { transition: none !important; }
 .card-head .lines span { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-head .state { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--fill-hover); color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); }
 .card-head .state.active { background: var(--ok-soft); color: var(--ok-text); box-shadow: inset 0 0 0 1px rgb(95 189 124 / .25); }
-.card-head .state.payment_failed { background: var(--warn-soft); color: var(--warn-text); box-shadow: inset 0 0 0 1px rgb(245 158 11 / .25); }
-.card-head .state.cancelled, .card-head .state.expired { background: var(--danger-soft); color: var(--danger-text); box-shadow: inset 0 0 0 1px rgb(242 58 58 / .22); }
+.card-head .state.suspended { background: var(--warn-soft); color: var(--warn-text); box-shadow: inset 0 0 0 1px rgb(245 158 11 / .25); }
+.card-head .state.canceled, .card-head .state.ended { background: var(--danger-soft); color: var(--danger-text); box-shadow: inset 0 0 0 1px rgb(242 58 58 / .22); }
 
 .rows { margin: 0; padding: 2px 16px; border-top: 1px solid var(--line); background: var(--card-2); }
 .rows div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.45; }

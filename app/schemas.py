@@ -50,11 +50,12 @@ class CustomerAccount(BaseModel):
     registered_at: str | None = Field(None, description="When the customer registered (ISO date)")
     plan: str | None = Field(None, description="e.g. Standard, Standard+; empty when never subscribed")
     billing_period: str | None = Field(None, description="e.g. monthly, 6-months")
-    status: str | None = Field(None, description="e.g. active, payment_failed, cancelled, expired, no_subscription")
+    status: str | None = Field(None, description="active, canceled, suspended or ended; leave it out for a "
+                                                 "customer who never subscribed")
     started_at: str | None = Field(None, description="Start of the subscription")
-    renews_at: str | None = Field(None, description="Next charge; for payment_failed the date the charge was declined")
+    renews_at: str | None = Field(None, description="Next charge; for suspended the date the charge was declined")
     cancelled_at: str | None = None
-    access_until: str | None = Field(None, description="For a cancelled subscription: end of the paid period")
+    access_until: str | None = Field(None, description="For a canceled subscription: end of the paid period")
     expired_at: str | None = None
     billed_via: str | None = Field(None, description="web, apple or google: where the subscription is managed")
     payment_method: dict[str, Any] | None = Field(None, description='e.g. {"type": "visa", "last4": "4242"}')

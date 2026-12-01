@@ -196,13 +196,20 @@ The bot gets the account in one of two ways, and never from the chat text:
    apple, google), `payment_method`, `last_payment`, `auto_renew`, `active_devices`, plus `country` and
    `last_ip` for the show search; see the request example in `/docs`. Extra fields are passed on to the
    model as they are. Without `customer` the bot answers without account data and says so when asked.
+   Empty values are dropped, and a `customer` with nothing but `name` and `email` (a visitor with no
+   account linked) is treated the same way as none. A minimal account is enough:
+   `{"plan": "Standard+", "status": "active", "renews_at": "2026-12-15", "country": "DE"}`. `status`
+   is one of `active`, `canceled`, `suspended`, `ended` (the bot's document says how each is answered);
+   a customer who never subscribed has no `status` and no `plan`.
 2. **Generated test customers** (testing). `MOCK_CUSTOMERS=true` gives the bot a deterministic set of
-   25 customers covering active, failed payment, cancelled, expired and never-subscribed accounts, web,
+   25 customers covering active, suspended, canceled, ended and never-subscribed accounts, web,
    Apple and Google billing, a dozen countries, a few viewers in Bulgaria (for the geo rules) and one in
    the United States (`c_1025`, always present whatever the seed). They
    are served at `GET /debug/customers` and `GET /debug/customers/{customer_id}`, and when a request
    carries no `customer` the bot looks them up by `customer_id`, so the console can switch between them.
-   The startup log and `/readyz` (`account_source`) say whether they are on.
+   The startup log and `/readyz` (`account_source`) say whether they are on. Real requests work on such
+   a server too: a `customer` sent with the request always wins, and a `customer_id` that is not one of
+   the test customers is answered as in production, without account data.
 
 In every case, keys that look like secrets or card data (`password`, `token`, `secret`, `card_number`,
 `cvv`, `iban`, `api_key`...) are dropped before the model sees the record. With no source at all the

@@ -47,6 +47,27 @@ def test_account_tool_round_trip(client, claude):
     assert json.loads(result["content"])["plan"] == "Standard"
 
 
+@pytest.mark.parametrize("contact", [
+    {"name": "Мария Колева", "email": "maria@example.org"},  # a visitor who gave a name and an email
+    {"name": "", "email": ""},                               # the fields are there but empty
+])
+def test_contact_details_alone_are_not_an_account(client, claude, contact):
+    r = client.post("/v1/chat", json=chat_body("Кога ми се подновява абонаментът?", customer=contact), headers=auth())
+    assert r.status_code == 200
+    assert [t["name"] for t in claude.messages.calls[0]["tools"]] == ["search_shows", "read_link"]
+
+
+def test_empty_account_fields_are_left_out(client, claude):
+    claude.messages.script = [
+        claude_response([tool_block("get_customer_account", {})], stop_reason="tool_use"),
+        claude_response([text_block("Готово.")]),
+    ]
+    account = {"name": "Иван Петров", "email": "", "plan": "Standard", "status": "suspended", "country": ""}
+    client.post("/v1/chat", json=chat_body("Активен ли е абонаментът ми?", customer=account), headers=auth())
+    sent = json.loads(claude.messages.calls[1]["messages"][-1]["content"][0]["content"])
+    assert sent == {"name": "Иван Петров", "plan": "Standard", "status": "suspended"}
+
+
 def test_sensitive_account_fields_never_reach_the_model(client, claude):
     claude.messages.script = [
         claude_response([tool_block("get_customer_account", {})], stop_reason="tool_use"),

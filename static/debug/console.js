@@ -30,7 +30,8 @@
     set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
   };
 
-  const STATUS_LABEL = { active: 'активен', payment_failed: 'отказано плащане', cancelled: 'отказан', expired: 'изтекъл', no_subscription: 'без абонамент' };
+  // The platform's four statuses; an account without one belongs to a customer who never subscribed.
+  const STATUS_LABEL = { active: 'активен', canceled: 'отказан', suspended: 'спрян', ended: 'приключил' };
   const PERIOD_LABEL = { monthly: 'месечен', '6-months': '6 месеца' };
   const VIA_LABEL = { web: 'сайта', apple: 'Apple', google: 'Google' };
   const METHOD_LABEL = { visa: 'Visa', mastercard: 'Mastercard', paypal: 'PayPal', revolut_pay: 'Revolut Pay', google_pay: 'Google Pay', apple_pay: 'Apple Pay', app_store: 'App Store', google_play: 'Google Play' };
@@ -44,7 +45,7 @@
     'ima li go Zlatnoto momche?',
   ];
 
-  const statusLabel = (s) => STATUS_LABEL[s] || (s || '').replace(/_/g, ' ') || '—';
+  const statusLabel = (s) => STATUS_LABEL[s] || (s || '').replace(/_/g, ' ') || 'без абонамент';
   const initials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const hue = (id) => ([...String(id || 'x')].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) * 47) % 360;
   const newId = () => 'conv_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -214,7 +215,7 @@
       const b = el('button'); b.type = 'button'; b.dataset.id = c.customer_id;
       b.append(avatarFor(c, 'sm'), el('span', 'name', c.name),
         el('span', 'sub', `${c.customer_id} · ${c.plan || 'без план'}${c.country ? ' · ' + c.country : ''}`));
-      const dot = el('span', 'dot ' + (c.status || '')); dot.title = statusLabel(c.status);
+      const dot = el('span', 'dot ' + (c.status || '')); dot.title = statusLabel(c.status);  // no status: the plain grey dot
       b.appendChild(dot);
       b.addEventListener('click', () => { selectCustomer(c); closePanels(); });
       li.appendChild(b);
@@ -311,10 +312,10 @@
     const hints = [];
     if (a.billed_via === 'apple') hints.push(['Платено през Apple', 'Отказ и възстановяване стават там, не през бота.']);
     if (a.billed_via === 'google') hints.push(['Платено през Google', 'Отказът става в Google Play; възстановяване на сума прави екипът, ботът предава.']);
-    if (a.status === 'payment_failed') hints.push(['Последното плащане е отказано', 'Ботът обяснява и предава на екипа; не може да повтори плащането.']);
-    if (a.status === 'cancelled') hints.push(['Отказан абонамент', `Достъпът е до ${fmtDate(a.access_until)}; нов план се избира на сайта.`]);
-    if (a.status === 'expired') hints.push(['Изтекъл абонамент', 'Гледа само след нов план от сайта.']);
-    if (a.status === 'no_subscription') hints.push(['Регистриран, без абонамент', 'Гледа само след избор на план.']);
+    if (a.status === 'suspended') hints.push(['Спрян абонамент', 'Най-често заради отказано плащане. Ботът обяснява и предава на екипа; не може да повтори плащането.']);
+    if (a.status === 'canceled') hints.push(['Отказан абонамент', a.access_until ? `Достъпът е до ${fmtDate(a.access_until)}; нов план се избира на сайта.` : 'Достъпът е до края на платения период; нов план се избира на сайта.']);
+    if (a.status === 'ended') hints.push(['Приключил абонамент', 'Гледа само след нов план от сайта.']);
+    if (!a.status) hints.push(['Регистриран, без абонамент', 'Гледа само след избор на план.']);
     if (a.country === 'BG') hints.push(['Гледа от България', 'Сайтът скрива bTV каналите, Eurosport, Ring.bg и Diema Sport за този клиент; търсенето го отчита.']);
     if (a.country === 'US') hints.push(['Гледа от САЩ', 'Eurosport, National Geographic, Discovery, TLC, Star, AXN, Disney, Cartoon Network и още няколко канала не работят там; търсенето на сайта все пак ги показва.']);
     for (const [title, text] of hints) {
@@ -348,9 +349,9 @@
     const paid = a.last_payment ? a.last_payment.amount_eur + ' €' : '';
     switch (a.status) {
       case 'active': return ['Подновява се', a.renews_at ? [fmtDate(a.renews_at), `след ${days(a.renews_at)} дни`, paid].filter(Boolean).join(', ') : '—'];
-      case 'payment_failed': return ['Отказано плащане', `${fmtDate(a.renews_at)}, преди ${-days(a.renews_at)} дни; достъпът е спрян до ново плащане`];
-      case 'cancelled': return ['Достъп до', `${fmtDate(a.access_until)}, още ${Math.max(0, days(a.access_until))} дни; отказан на ${fmtDate(a.cancelled_at)}`];
-      case 'expired': return ['Изтекъл', `${fmtDate(a.expired_at)}, преди ${-days(a.expired_at)} дни`];
+      case 'suspended': return ['Спрян', a.renews_at ? `плащането от ${fmtDate(a.renews_at)} (преди ${-days(a.renews_at)} дни) не мина; няма достъп до ново плащане` : 'няма достъп до ново плащане'];
+      case 'canceled': return ['Достъп до', a.access_until ? `${fmtDate(a.access_until)}, още ${Math.max(0, days(a.access_until))} дни${a.cancelled_at ? '; отказан на ' + fmtDate(a.cancelled_at) : ''}` : 'края на платения период'];
+      case 'ended': return ['Приключил', a.expired_at ? `${fmtDate(a.expired_at)}, преди ${-days(a.expired_at)} дни` : '—'];
       default: return ['Абонамент', 'няма'];
     }
   }

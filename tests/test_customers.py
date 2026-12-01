@@ -17,7 +17,7 @@ def test_generated_customers_are_deterministic_varied_and_consistent():
     assert first == second and first != generate_customers(24, 7, TODAY)
     assert len({c["customer_id"] for c in first}) == 25  # 24 generated plus the pinned US viewer
     assert len({c["name"] for c in first}) == 25
-    assert {c["status"] for c in first} == {"active", "payment_failed", "cancelled", "expired", "no_subscription"}
+    assert {c["status"] for c in first} == {"active", "suspended", "canceled", "ended", None}  # None: never subscribed
     assert {c["billed_via"] for c in first} >= {"web", "apple"}
     assert any(c["country"] == "BG" and c["last_ip"].startswith("212.5.128.") for c in first)  # the geo case
     us = first[-1]
@@ -28,11 +28,11 @@ def test_generated_customers_are_deterministic_varied_and_consistent():
         assert c["email"].endswith("@example.com")
         if c["status"] == "active":
             assert c["renews_at"] > TODAY.isoformat() and c["last_payment"]["result"] == "success" and c["auto_renew"]
-        elif c["status"] == "payment_failed":
+        elif c["status"] == "suspended":
             assert c["renews_at"] <= TODAY.isoformat() and c["last_payment"]["result"] == "declined"
-        elif c["status"] == "cancelled":
+        elif c["status"] == "canceled":
             assert c["cancelled_at"] <= TODAY.isoformat() < c["access_until"] and c["auto_renew"] is False
-        elif c["status"] == "expired":
+        elif c["status"] == "ended":
             assert c["expired_at"] < TODAY.isoformat() and c["renews_at"] is None
         else:
             assert c["plan"] is None and c["last_payment"] is None and c["registered_at"]
@@ -72,10 +72,28 @@ def test_bot_looks_the_account_up_by_id_in_the_mock_directory():
         assert result["is_error"] is False
         assert json.loads(result["content"]) == {k: v for k, v in record.items()}  # nothing in it is sensitive
 
-        r = client.post("/v1/chat", json={**body, "customer_id": "nobody"}, headers=auth())
+        # an ID that is not a test customer is a real request without an account: no account tool is offered
+        r = client.post("/v1/chat", json={**body, "customer_id": "575a89a8005122497e000014"}, headers=auth())
         assert r.status_code == 200
-        result = claude.messages.calls[3]["messages"][-1]["content"][0]
+        assert "get_customer_account" not in [t["name"] for t in claude.messages.calls[2]["tools"]]
+        result = claude.messages.calls[3]["messages"][-1]["content"][0]  # and a call to it anyway finds nothing
         assert result["is_error"] is True and result["content"] == "No account found for this customer."
+
+
+def test_a_real_account_sent_with_the_request_wins_over_the_test_customers():
+    claude = FakeClaude()
+    claude.messages.script = [
+        claude_response([tool_block("get_customer_account", {})], stop_reason="tool_use"),
+        claude_response([text_block("Готово.")]),
+    ] * 2
+    real = {"email": "real@example.org", "plan": "Standard+", "status": "active", "renews_at": "2026-12-15"}
+    with make_client(make_settings(mock_customers=True), claude) as client:
+        for customer_id in ("575a89a8005122497e000014", "c_1003"):  # an unknown ID, and one that is a test customer
+            body = {"customer_id": customer_id, "customer": real,
+                    "messages": [{"role": "user", "content": "Кой ми е планът?"}]}
+            assert client.post("/v1/chat", json=body, headers=auth()).status_code == 200
+            result = claude.messages.calls[-1]["messages"][-1]["content"][0]
+            assert result["is_error"] is False and json.loads(result["content"]) == real
 
 
 def test_settings_reject_bad_values():

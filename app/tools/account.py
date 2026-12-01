@@ -17,6 +17,19 @@ log = logging.getLogger(__name__)
 SENSITIVE_KEY = re.compile(r"password|passwd|token|secret|card_?number|pan\b|cvv|cvc|iban|api_?key", re.I)
 
 
+CONTACT_KEYS = {"name", "email"}  # who the person is, not what they are subscribed to
+
+
+def account_from_request(customer: dict | None) -> dict | None:
+    """The account a request carries, without its empty values. A record with nothing but contact details
+    (a visitor who gave a name and an email and has no BGTime account linked) is not an account: the bot
+    then answers as it does without one."""
+    if not customer:
+        return None
+    account = {k: v for k, v in customer.items() if v not in (None, "", [], {})}
+    return account if any(k not in CONTACT_KEYS for k in account) else None
+
+
 def scrub(value):
     """Drop keys that must never reach the model, whatever the platform sends."""
     if isinstance(value, dict):
@@ -35,7 +48,10 @@ class AccountSource:
         return self.directory.name if self.directory else "request only"
 
     def available(self, ctx: ToolContext) -> bool:
-        return ctx.account is not None or self.directory is not None
+        """True when there is an account to show: sent with the request, or a test customer with this ID.
+        Any other ID on a server with test customers is a real request without an account (a lead), and
+        is answered as in production: without the account tool."""
+        return ctx.account is not None or (self.directory is not None and self.directory.knows(ctx.customer_id))
 
     async def record(self, ctx: ToolContext) -> dict | None:
         """The account as a dict: the one sent with the request, else looked up once per request."""

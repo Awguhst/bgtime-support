@@ -17,6 +17,7 @@ from .prompt import build_system_prompt
 from .schemas import ChatRequest, ChatResponse, ScreenshotReport, Usage
 from .screenshots import ScreenshotAnalyst, quoted_text
 from .tools import ToolContext, ToolRunner
+from .tools.account import account_from_request
 from .tools.shows import SiteClient
 
 log = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ class ChatService:
                 raise HTTPException(status_code=422, detail=f"Message {i} is longer than {s.max_message_chars} characters")
 
         ctx = ToolContext(customer_id=req.customer_id, customer_ip=req.customer_ip,
-                          account=req.customer.model_dump(exclude_none=True) if req.customer else None,
+                          account=account_from_request(req.customer.model_dump(exclude_none=True) if req.customer else None),
                           links=self.tools.customer_links(m.content for m in history if m.role == "user"))
         usage = Usage()
         messages: list[dict] = []
